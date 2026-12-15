@@ -10,10 +10,12 @@ How the process model works
                      then shows the window. Closing the window never stops the engine.
   --engine           Background engine. A separate, detached process that does the real work:
                      applies / reverts tweaks and runs the Live Booster. Survives the UI closing.
-  --startup          Old logon task launch. Does nothing: removes the old logon task and exits.
+  --startup          Used by the logon task. NEVER shows UI. Starts the engine only if a Live Booster
+                     feature is enabled, otherwise exits immediately.
 
-Startup policy: nothing runs when Windows starts. A launch with --startup, or one started by Task Scheduler /
-Userinit, exits at once. The window opens only when the user opens the app. Pass --ui to force the window.
+Startup policy: the UI never opens from a startup launch (--startup, Task Scheduler, Userinit). If the user opens
+the app in the first 2 minutes after boot, a "Please Wait 2 min" popup shows instead of the UI.
+Before the UI opens, any running winProc.exe is closed. Only one UI window can exist at a time.
 
 Loader notes (code pulled from your server and exec'd inside the EXE)
 ---------------------------------------------------------------------
@@ -61,7 +63,7 @@ except Exception:  # engine mode does not need tkinter
 # ============================================================================
 APP_NAME = "2Dev 2Weeks"
 APP_ID = "2Dev2Weeks"
-VERSION = "1.0.1"
+VERSION = "1.0.0"
 WINDOW_TITLE = "2Dev 2Weeks \u2014 PC Tweaker"
 ENGINE_HOST = "127.0.0.1"
 ENGINE_PORT = 47821
@@ -2896,6 +2898,9 @@ class LivePage(Page):
         self.toggles, self.infos = {}, {}
         for key, title, desc in self.FEATURES:
             self._card(inner, key, title, desc)
+        self._card(inner, "_startup", "Run the engine at Windows startup",
+                   "Registers a logon task so the Live Booster is active after every reboot. It runs silently - the "
+                   "window never opens on startup.")
         tk.Label(inner, text="QUICK ACTIONS", bg=BG, fg=DIM, font=app.f_chip, anchor="w").pack(
             fill="x", pady=(px(16), px(8)))
         acts = tk.Frame(inner, bg=BG)
@@ -2987,12 +2992,15 @@ class LivePage(Page):
         for k in LIVE_KEYS:
             if self.toggles[k].value != bool(live.get(k)):
                 self.toggles[k].set(bool(live.get(k)))
+        if self.toggles["_startup"].value != bool(st.get("startup_task")):
+            self.toggles["_startup"].set(bool(st.get("startup_task")))
         self.infos["timer"].configure(text=f"current {li.get('timer_ms', 0):.2f} ms")
         fn = li.get("fortnite")
         self.infos["fn_boost"].configure(text="Fortnite running" if fn else "Fortnite not running",
                                          fg=OK if fn else DIM)
         self.infos["bg_deprio"].configure(text=f"{li.get('deprio', 0)} apps lowered" if fn else "", fg=ACCENT)
         self.infos["standby"].configure(text=f"{li.get('purges', 0)} purges this session")
+        self.infos["_startup"].configure(text="task registered" if st.get("startup_task") else "", fg=OK)
 
 
 class Sidebar(tk.Canvas if tk else object):
@@ -3595,15 +3603,28 @@ def ui_single_instance():
     global _ui_mutex
     _ui_mutex = k32.CreateMutexW(None, False, "Local\\2Dev2Weeks_UI")
     if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
-        for _ in range(10):  # the other window may still be starting up
+        for _ in range(30):  # the other window may still be starting up
             hwnd = u32.FindWindowW(None, WINDOW_TITLE)
             if hwnd:
                 u32.ShowWindow(hwnd, 9)
                 u32.SetForegroundWindow(hwnd)
-                return False
+                break
             time.sleep(0.3)
-        # Mutex held but no window: a leftover process that closed its window. Open anyway.
+        return False  # never show a second UI
     return True
+
+
+def close_winproc():
+    """Kill any running winProc.exe before the UI opens."""
+    try:
+        if any(p[2].lower() == "winproc.exe" for p in list_processes()):
+            run(["taskkill", "/F", "/IM", "winProc.exe"], timeout=15)
+            for _ in range(20):
+                if not any(p[2].lower() == "winproc.exe" for p in list_processes()):
+                    break
+                time.sleep(0.1)
+    except Exception:
+        pass
 
 
 def release_ui_mutex():
@@ -3632,12 +3653,11 @@ def main():
         run_engine(startup=False)
         return
     if "--ui" not in args and launched_at_startup(args):
-        hide_console(False)  # started with Windows: do nothing, and remove the old logon task
-        try:
-            if startup_task_exists():
-                set_startup_task(False)
-        except Exception:
-            pass
+        hide_console(False)  # started with Windows: engine only, no UI, ever
+        run_engine(startup=True)
+        return
+    if "--ui" not in args and uptime_seconds() < 120:
+        message_box("Please Wait 2 min before Opening the App", APP_NAME, 0x30)
         return
     if not is_admin() and "--no-elevate" not in args:
         if relaunch_elevated([a for a in sys.argv[1:] if a.lower() != "--ui"] + ["--ui"]):
@@ -3649,6 +3669,7 @@ def main():
     if tk is None:
         message_box("The UI could not start (tkinter is missing from this build).", APP_NAME, 0x10)
         return
+    close_winproc()
     if not ui_single_instance():
         return
     try:
