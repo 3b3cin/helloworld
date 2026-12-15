@@ -67,6 +67,7 @@ VERSION = "1.0.0"
 WINDOW_TITLE = "2Dev 2Weeks \u2014 PC Tweaker"
 ENGINE_HOST = "127.0.0.1"
 ENGINE_PORT = 47821
+ROLE_ENV = "_2D2W_ROLE"  # set to "engine" on the engine child process (see clean_child_env)
 TASK_NAME = "2Dev2Weeks Engine"
 FN_EXE = "FortniteClient-Win64-Shipping.exe"
 
@@ -347,12 +348,14 @@ def run(cmd, timeout=120):
 # ---------------------------------------------------------------------------
 def self_command(extra):
     exe = sys.executable
-    if getattr(sys, "frozen", False) or "__compiled__" in globals():
-        return [exe] + list(extra)
     argv0 = sys.argv[0] if sys.argv else ""
+    argv0_exe = bool(argv0 and argv0.lower().endswith(".exe") and os.path.isfile(argv0)
+                     and not os.path.basename(argv0).lower().startswith("python"))
+    if getattr(sys, "frozen", False) or "__compiled__" in globals():
+        # Nuitka onefile: sys.executable is the unpacked copy in %TEMP%; argv[0] is the real EXE.
+        return [os.path.abspath(argv0) if argv0_exe else exe] + list(extra)
     base = os.path.basename(exe).lower()
-    if argv0 and argv0.lower().endswith(".exe") and os.path.isfile(argv0) \
-            and not os.path.basename(argv0).lower().startswith("python"):
+    if argv0_exe:
         return [os.path.abspath(argv0)] + list(extra)
     script = globals().get("__file__")
     if not (script and os.path.isfile(script)):
@@ -362,23 +365,29 @@ def self_command(extra):
     return [exe] + list(extra)
 
 
-def clean_child_env():
+def clean_child_env(role=None):
     """PyInstaller onefile children must not reuse the parent's temp extraction folder."""
     env = dict(os.environ)
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     for k in list(env):
         if k.startswith("_PYI_") or k in ("_MEIPASS2", "_MEIPASS"):
             env.pop(k, None)
+    env.pop(ROLE_ENV, None)
+    if role:
+        # Loaders don't always pass sys.argv through to the exec'd code, so the role also travels
+        # in the environment. Without this the child sees no "--engine", acts like a 2nd UI and exits.
+        env[ROLE_ENV] = role
     return env
 
 
 def spawn_detached(extra):
     cmd = self_command(extra)
+    role = "engine" if "--engine" in extra else None
     base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
     cwd = os.path.dirname(cmd[0]) or None
     for flags in (base | CREATE_BREAKAWAY_FROM_JOB, base):
         try:
-            subprocess.Popen(cmd, creationflags=flags, close_fds=True, cwd=cwd, env=clean_child_env(),
+            subprocess.Popen(cmd, creationflags=flags, close_fds=True, cwd=cwd, env=clean_child_env(role),
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return True
         except OSError:
@@ -3253,6 +3262,8 @@ class EngineLink:
                     time.sleep(0.5)
                     if self.call("ping", timeout=1):
                         break
+                else:
+                    self.q.put(("note_err", "The engine did not start. Use Start engine in Live Booster to retry."))
         finally:
             self.ensuring = False
 
@@ -3648,7 +3659,10 @@ def main():
         print("2Dev 2Weeks runs on Windows only.")
         return
     args = [a.lower() for a in sys.argv[1:]]
+    if os.environ.pop(ROLE_ENV, "") == "engine" and "--engine" not in args:
+        args.append("--engine")  # loader dropped our arguments; the environment still says "engine"
     if "--engine" in args:
+        globals()["_2D2W_IS_ENGINE"] = True
         hide_console(False)
         run_engine(startup=False)
         return
@@ -3692,7 +3706,7 @@ def _entry():
                 f.write(traceback.format_exc())
         except Exception:
             pass
-        if "--engine" not in [a.lower() for a in sys.argv[1:]]:
+        if not globals().get("_2D2W_IS_ENGINE") and "--engine" not in [a.lower() for a in sys.argv[1:]]:
             message_box("2Dev 2Weeks hit an unexpected error.\n\nDetails were saved to:\n" + CRASH_FILE, APP_NAME, 0x10)
 
 
