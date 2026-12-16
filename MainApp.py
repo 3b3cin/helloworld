@@ -35,6 +35,7 @@ import re
 import json
 import time
 import math
+import zlib
 import queue
 import socket
 import threading
@@ -48,19 +49,16 @@ if IS_WINDOWS:
     import winreg
 
 try:
-    import tkinter as tk
-    from tkinter import font as tkfont
-    from tkinter import messagebox
-    from tkinter import ttk, filedialog
+    import customtkinter as ctk  # the only UI import
 except Exception:
-    tk = None
+    ctk = None
 
 # ============================================================================
 #  Constants
 # ============================================================================
 APP_NAME = "2Dev 2Weeks"
 APP_ID = "2Dev2Weeks"
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 WINDOW_TITLE = "2Dev 2Weeks \u2014 PC Tweaker"
 OLD_ENGINE_PORT = 47821  # port of the separate engine process from older versions (asked to stop on launch)
 TASK_NAME = "2Dev2Weeks Engine"
@@ -3044,45 +3042,59 @@ def stop_old_engine():
 
 
 # ============================================================================
-#  UI
+#  UI  -  customtkinter, dark purple galaxy theme
 # ============================================================================
-BG = "#0b1119"
-SIDEBAR = "#0d141e"
-CARD = "#111a26"
-CARD_H = "#152030"
-BORDER = "#1b2737"
-BORDER_H = "#2a3d55"
-BORDER_SEL = "#147086"
-TEXT = "#eef3f8"
-MUTED = "#8b98aa"
-DIM = "#566377"
-ACCENT = "#22d3ee"
-ACCENT_H = "#7ae8fa"
-ACCENT_DEEP = "#0d3542"
-ACCENT_INK = "#03161c"
+BG = "#07040e"
+SIDEBAR = "#09051a"
+CARD = "#130c24"
+CARD_H = "#1b1133"
+INSET = "#0b0617"
+BORDER = "#261a42"
+BORDER_H = "#7c55d6"
+TEXT = "#f4efff"
+MUTED = "#a99dc9"
+DIM = "#6b5f8f"
+ACCENT = "#a855f7"
+ACCENT_H = "#c084fc"
+VIOLET = "#8b3dff"
+PINK = "#ec4899"
+INDIGO = "#6366f1"
+CYAN = "#67e8f9"
+ACCENT_DEEP = "#2b1650"
 OK = "#34d399"
 WARN = "#fbbf24"
-BAD = "#f87171"
-TRACK_OFF = "#233144"
-NAV_HOVER = "#121c29"
-NAV_ACTIVE = "#102632"
+BAD = "#fb7185"
+TRACK_OFF = "#2a2045"
+EXP = "#c4a5fc"
+CREDIT = "0x2dev"
 
 CHIPS = {
-    "common": ("#162231", "#93a5ba", "COMMON"), "uncommon": ("#0c2f3b", ACCENT, "UNCOMMON"),
-    "reboot": ("#2b2414", WARN, "RESTART"), "applied": ("#0f2d24", OK, "APPLIED"),
-    "rec": ("#0c2f3b", ACCENT_H, "\u2605 RECOMMENDED"), "oneshot": ("#1c1f3b", "#a5b4fc", "ONE-TIME"),
-    "startup": ("#162231", "#93a5ba", "STARTUP"), "disabled": ("#2a1a1e", BAD, "ALREADY DISABLED"),
-    "safe": ("#0f2d24", OK, "SAFE"), "advanced": ("#2b2414", WARN, "ADVANCED"),
-    "experimental": ("#2a1a35", "#c4a5fc", "EXPERIMENTAL"), "na": ("#2a1a1e", BAD, "NOT SUPPORTED"),
+    "common": ("#1d1631", MUTED, "COMMON"), "uncommon": ("#2b1650", ACCENT_H, "UNCOMMON"),
+    "reboot": ("#2d2210", WARN, "RESTART"), "applied": ("#0d2b22", OK, "APPLIED"),
+    "rec": ("#2b1650", ACCENT_H, "★ RECOMMENDED"), "oneshot": ("#1a1d45", "#a5b4fc", "ONE-TIME"),
+    "startup": ("#1d1631", MUTED, "STARTUP"), "disabled": ("#2e1320", BAD, "ALREADY DISABLED"),
+    "safe": ("#0d2b22", OK, "SAFE"), "advanced": ("#2d2210", WARN, "ADVANCED"),
+    "experimental": ("#2a1640", EXP, "EXPERIMENTAL"), "na": ("#2e1320", BAD, "NOT SUPPORTED"),
 }
 
-NAV = [("dash", "Dashboard", "\uE80F"), "OPTIMIZE",
-       ("fortnite", "Fortnite", "\uE7FC"), ("power", "Power & CPU", "\uE7E8"),
-       ("procs", "Processes & Services", "\uE9D9"), ("network", "Network & Latency", "\uE774"),
-       ("visual", "Visuals & Input", "\uE790"), ("privacy", "Privacy & Background", "\uE72E"),
-       ("cleanup", "Storage & Cleanup", "\uE74D"), ("startup", "Startup Apps", "\uE768"), "BOOST & TOOLS",
-       ("live", "Live Booster", "\uE945"), ("system", "System Tools", "\uE90F"), "FINISH",
-       ("apply", "Apply", "\uE73E"), ("restore", "Restore", "\uE777")]
+NAV = [("home", "Home", ""), "OPTIMIZE",
+       ("fortnite", "Fortnite", ""), ("power", "Power & CPU", ""),
+       ("procs", "Processes & Services", ""), ("network", "Network & Latency", ""),
+       ("visual", "Visuals & Input", ""), ("privacy", "Privacy & Background", ""),
+       ("cleanup", "Storage & Cleanup", ""), ("startup", "Startup Apps", ""), "BOOST & TOOLS",
+       ("live", "Live Booster", ""), ("system", "System Tools", ""), "FINISH",
+       ("apply", "Apply", ""), ("restore", "Restore", "")]
+
+TILE_INFO = {
+    "startup": "Choose what launches with Windows - same switch as Task Manager.",
+    "live": "Real-time boosts that run while you play. No restart needed.",
+    "system": "Deep analysis, processes, services, benchmark, repair and history.",
+    "apply": "Review your selection and apply it in one go.",
+    "restore": "Every change saved its original value. Undo anything, any time.",
+}
+TILE_COLORS = {"fortnite": ACCENT_H, "power": PINK, "procs": INDIGO, "network": CYAN, "visual": "#f0abfc",
+               "privacy": "#a5b4fc", "cleanup": OK, "startup": WARN, "live": PINK, "system": CYAN,
+               "apply": ACCENT_H, "restore": "#a5b4fc"}
 
 BOLT = [(0.56, 0.0), (0.0, 0.58), (0.40, 0.58), (0.20, 1.0), (1.0, 0.36), (0.58, 0.36), (0.88, 0.0)]
 
@@ -3090,24 +3102,19 @@ _S = 1.0
 
 
 def px(v):
+    """Logical -> physical pixels (only for raw canvas drawing; customtkinter scales its own widgets)."""
     return int(round(v * _S))
 
 
-_rgb_cache = {}
-
-
 def hex2rgb(h):
-    r = _rgb_cache.get(h)
-    if r is None:
-        s = h.lstrip("#")
-        r = _rgb_cache[h] = (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
-    return r
+    h = h.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
 
 
 def lerp_color(a, b, t):
     t = 0.0 if t < 0 else 1.0 if t > 1 else t
-    ra, rb = hex2rgb(a), hex2rgb(b)
-    return "#%02x%02x%02x" % tuple(int(ra[i] + (rb[i] - ra[i]) * t) for i in range(3))
+    (r1, g1, b1), (r2, g2, b2) = hex2rgb(a), hex2rgb(b)
+    return "#%02x%02x%02x" % (int(r1 + (r2 - r1) * t), int(g1 + (g2 - g1) * t), int(b1 + (b2 - b1) * t))
 
 
 def ease_out(t):
@@ -3120,48 +3127,58 @@ def ease_in_out(t):
 
 def ease_out_back(t):
     c1 = 1.70158
-    c3 = c1 + 1
-    return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2
+    return 1 + (c1 + 1) * (t - 1) ** 3 + c1 * (t - 1) ** 2
+
+
+_RR_N = 5
 
 
 def rr_points(x1, y1, x2, y2, r):
-    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-    return [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
-            x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+    r = max(0.0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    if r < 1:
+        return [x1, y1, x2, y1, x2, y2, x1, y2]
+    pts = []
+    for cx, cy, a0 in ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180)):
+        for k in range(_RR_N + 1):
+            a = math.radians(a0 + 90 * k / _RR_N)
+            pts += [cx + r * math.cos(a), cy + r * math.sin(a)]
+    return pts
 
 
 def round_rect(c, x1, y1, x2, y2, r, **kw):
-    return c.create_polygon(rr_points(x1, y1, x2, y2, r), smooth=True, splinesteps=16, **kw)
+    kw.pop("smooth", None)
+    return c.create_polygon(rr_points(x1, y1, x2, y2, r), **kw)
 
 
-def draw_bolt(c, x, y, w, h, fill, outline="", width=0):
+def draw_bolt(c, x, y, w, h, fill, outline="", width=0, tags=()):
     pts = []
     for a, b in BOLT:
         pts += [x + a * w, y + b * h]
-    return c.create_polygon(pts, fill=fill, outline=outline, width=width, joinstyle="miter")
+    return c.create_polygon(pts, fill=fill, outline=outline, width=width, tags=tags)
 
 
-def draw_logo(c, app, cx, top, size, bg):
-    """Logo: '2DEV / 2WEEKS / PC TWEAKER' with cyan bolts, drawn natively so it is crisp at any DPI."""
-    f = tkfont.Font(family=app.head_family, size=size, weight="bold")
-    lh = f.metrics("ascent")
-    w1 = f.measure("2DEV")
-    w2 = f.measure("2")
-    x0 = cx - w1 / 2
-    c.create_text(x0, top, text="2DEV", font=f, fill=TEXT, anchor="nw")
-    bh, bw = lh * 0.86, lh * 0.62
-    b1 = draw_bolt(c, x0 + w2 - bw * 0.42, top + lh * 0.12, bw, bh, ACCENT, outline=bg, width=max(2, px(3)))
-    b2 = draw_bolt(c, x0 + w1 + px(3), top + lh * 0.40, bw * 0.58, bh * 0.58, ACCENT)
-    c.create_text(cx, top + lh * 1.0, text="2WEEKS", font=f, fill=TEXT, anchor="n")
-    c.create_text(cx, top + lh * 2.1, text="P C   T W E A K E R",
-                  font=(app.body_family, max(7, int(size * 0.32)), "bold"), fill=MUTED, anchor="n")
-    app._fonts_keep.append(f)
-    return [b1, b2]
+class _Rng:
+    """Tiny deterministic random generator (xorshift) - the sky looks the same every launch."""
+
+    def __init__(self, seed):
+        self.s = (seed * 2654435761) & 0xFFFFFFFF or 1
+
+    def __call__(self):
+        s = self.s
+        s ^= (s << 13) & 0xFFFFFFFF
+        s ^= s >> 17
+        s ^= (s << 5) & 0xFFFFFFFF
+        self.s = s
+        return s / 4294967296.0
 
 
-def make_icon(size=64):
-    img = tk.PhotoImage(width=size, height=size)
-    poly = [(a * 0.62 + 0.19, b * 0.74 + 0.13) for a, b in BOLT]
+def write_app_icon():
+    """Window icon (purple gradient tile + white bolt) written as a 32-bit .ico - no image libraries needed."""
+    path = os.path.join(DATA_DIR, "app_icon.ico")
+    if os.path.isfile(path):
+        return path
+    size, ss = 32, 4
+    poly = [(a * 0.56 + 0.22, b * 0.66 + 0.17) for a, b in BOLT]
 
     def inside(x, y):
         n, j, res = len(poly), len(poly) - 1, False
@@ -3173,1241 +3190,1162 @@ def make_icon(size=64):
             j = i
         return res
 
+    def tile_alpha(u, v):
+        r = 0.22
+        dx = max(r - u, 0, u - (1 - r))
+        dy = max(r - v, 0, v - (1 - r))
+        return 1.0 if dx * dx + dy * dy <= r * r else 0.0
+    c1, c2 = hex2rgb("#6d28d9"), hex2rgb("#db2777")
     rows = []
-    for yy in range(size):
-        row = []
+    for yy in range(size - 1, -1, -1):  # BMP rows go bottom-up
+        row = bytearray()
         for xx in range(size):
-            u, v = (xx + 0.5) / size, (yy + 0.5) / size
-            row.append(ACCENT if inside(u, v) else "#0f1621")
-        rows.append("{" + " ".join(row) + "}")
-    img.put(" ".join(rows))
-    return img
+            a = cov = 0.0
+            for sy in range(ss):
+                for sx in range(ss):
+                    u, v = (xx + (sx + 0.5) / ss) / size, (yy + (sy + 0.5) / ss) / size
+                    a += tile_alpha(u, v)
+                    cov += 1.0 if inside(u, v) else 0.0
+            a /= ss * ss
+            cov /= ss * ss
+            t = (xx + yy) / (2.0 * size)
+            base = [c1[i] + (c2[i] - c1[i]) * t for i in range(3)]
+            col = [int(base[i] + (255 - base[i]) * cov) for i in range(3)]
+            row += bytes((col[2], col[1], col[0], int(255 * a)))
+        rows.append(bytes(row))
+    pixels = b"".join(rows)
+    mask = b"\x00" * (size * 4 * size // 32 * 1)  # 1-bit AND mask, rows padded to 32 bits
+    bih = (40).to_bytes(4, "little") + size.to_bytes(4, "little") + (size * 2).to_bytes(4, "little") + \
+        (1).to_bytes(2, "little") + (32).to_bytes(2, "little") + b"\x00" * 4 + \
+        (len(pixels) + len(mask)).to_bytes(4, "little") + b"\x00" * 16
+    img = bih + pixels + mask
+    head = (0).to_bytes(2, "little") + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
+    entry = bytes((size, size, 0, 0)) + (1).to_bytes(2, "little") + (32).to_bytes(2, "little") + \
+        len(img).to_bytes(4, "little") + (22).to_bytes(4, "little")
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(head + entry + img)
+        return path
+    except OSError:
+        return None
+
+
+def set_window_icon(win):
+    path = getattr(APP, "icon_path", None) if APP else None
+    if path:
+        # customtkinter puts its own icon on new windows after ~200 ms; set ours after that
+        win.after(260, lambda: _safe(lambda: win.iconbitmap(path)))
+
+
+def _safe(fn):
+    try:
+        return fn()
+    except Exception:
+        return None
+
+
+def dark_titlebar(win, color=SIDEBAR):
+    try:
+        win.update_idletasks()
+        hwnd = u32.GetParent(win.winfo_id())
+        dwm = ctypes.WinDLL("dwmapi")
+        on = ctypes.c_int(1)
+        if dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 20, ctypes.byref(on), 4) != 0:
+            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 19, ctypes.byref(on), 4)
+        r, g, b = hex2rgb(color)
+        col = ctypes.c_int(r | (g << 8) | (b << 16))
+        dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 35, ctypes.byref(col), 4)  # caption color (Win11)
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------------------------- animation engine
+def due(obj, key, now, hz=30.0):
+    """True at most `hz` times a second - slow colour fades don't need every frame of a 144 Hz screen."""
+    if now >= getattr(obj, key, 0.0):
+        setattr(obj, key, now + 1.0 / hz)
+        return True
+    return False
+
+
+def display_hz():
+    try:
+        dc = ctypes.windll.user32.GetDC(0)
+        hz = ctypes.windll.gdi32.GetDeviceCaps(dc, 116)
+        ctypes.windll.user32.ReleaseDC(0, dc)
+        return max(60, min(240, int(hz))) if hz and hz > 1 else 60
+    except Exception:
+        return 60
 
 
 class Ticker:
-    """One shared 60 fps animation loop for the whole UI."""
+    """One shared loop for every animation, paced to the monitor's refresh rate (60-240 Hz): tweens (animate)
+    and continuous loops (add_loop). Pieces repaint their own small area right after they run."""
 
     def __init__(self, root):
         self.root = root
         self.anims = {}
+        self.loops = {}
         self.running = False
+        self.last = time.perf_counter()
+        self.hz = display_hz()
+        self.interval = 1.0 / self.hz
+        self.next_t = 0.0
+        self.frames, self.fps, self._fps_t = 0, 0.0, time.perf_counter()
 
-    def animate(self, key, dur, fn, ease=ease_out, done=None):
-        self.anims[key] = [time.perf_counter(), dur, fn, ease, done]
-        if not self.running:
-            self.running = True
-            self.root.after(0, self._tick)
+    def animate(self, key, dur, step, ease=ease_out, done=None, delay=0.0):
+        self.anims[key] = [time.perf_counter() + delay, max(0.001, dur), step, ease, done]
+        self._kick()
 
     def cancel(self, key):
         self.anims.pop(key, None)
 
+    def add_loop(self, key, fn):
+        """fn(now, dt) is called every frame until it returns False."""
+        self.loops[key] = fn
+        self._kick()
+
+    def _kick(self):
+        if not self.running:
+            self.running = True
+            self.last = self.next_t = time.perf_counter()
+            self.root.after(1, self._tick)
+
     def _tick(self):
         now = time.perf_counter()
-        for key, entry in list(self.anims.items()):
-            st, dur, fn, ease, done = entry
-            t = 1.0 if dur <= 0 else min(1.0, (now - st) / dur)
+        dt = min(0.1, now - self.last)
+        self.last = now
+        self.frames += 1
+        if now - self._fps_t >= 0.5:
+            self.fps = self.frames / (now - self._fps_t)
+            self.frames, self._fps_t = 0, now
+        ran = bool(self.anims)
+        for key, a in list(self.anims.items()):
+            t0, dur, step, ease, done = a
+            if now < t0:
+                continue
+            p = min(1.0, (now - t0) / dur)
             try:
-                fn(ease(t))
+                step(ease(p))
             except Exception:
                 self.anims.pop(key, None)
                 continue
-            if t >= 1.0:
-                if self.anims.get(key) is entry:
-                    del self.anims[key]
+            if p >= 1.0:
+                if self.anims.get(key) is a:
+                    self.anims.pop(key, None)
                 if done:
-                    try:
-                        done()
-                    except Exception:
-                        pass
-        if self.anims:
-            self.root.after(15, self._tick)
+                    _safe(done)
+        if ran:
+            _safe(self.root.update_idletasks)
+        for key, fn in list(self.loops.items()):
+            try:
+                keep = fn(now, dt)
+            except Exception:
+                keep = False
+            if keep is False and self.loops.get(key) is fn:
+                self.loops.pop(key, None)
+        if self.anims or self.loops:
+            t = time.perf_counter()
+            self.next_t += self.interval
+            if self.next_t < t:
+                self.next_t = t
+            self.root.after(max(1, int((self.next_t - t) * 1000)), self._tick)
         else:
             self.running = False
 
 
-class Toggle(tk.Canvas if tk else object):
-    def __init__(self, parent, app, value=False, command=None, bg=CARD, disabled=False):
-        self.W, self.H = px(44), px(24)
-        super().__init__(parent, width=self.W, height=self.H, bg=bg, highlightthickness=0, bd=0,
-                         cursor="arrow" if disabled else "hand2")
-        self.app, self.command, self.value, self.disabled = app, command, bool(value), disabled
-        self.pos = 1.0 if value else 0.0
-        self.track = round_rect(self, 1, 1, self.W - 1, self.H - 1, self.H / 2, fill=TRACK_OFF, outline="")
-        self.knob = self.create_oval(0, 0, 1, 1, fill="#ffffff", outline="")
-        self.bind("<Button-1>", lambda e: self.click())
-        self._draw()
+# ---------------------------------------------------------------------------------------------- galaxy sky
+class GalaxyArt:
+    """The galaxy backdrop: nebula clouds, a spiral galaxy and thousands of stars painted once (procedurally, in
+    small slices between frames) into one photo image that every page shares, and cached on disk so later launches
+    load it instantly. Tk draws an image almost for free, so the sky costs nothing per frame."""
+    VERSION = 3
 
-    def _draw(self):
-        p = self.pos
-        on = ACCENT if not self.disabled else "#1d4b57"
-        self.itemconfigure(self.track, fill=lerp_color(TRACK_OFF if not self.disabled else "#1a2331", on, p))
-        r = self.H / 2 - px(4)
-        x = px(4) + r + p * (self.W - 2 * px(4) - 2 * r)
-        y = self.H / 2
-        self.coords(self.knob, x - r, y - r, x + r, y + r)
-        self.itemconfigure(self.knob, fill=lerp_color("#8d9bb0" if not self.disabled else "#3b4757",
-                                                      "#ffffff" if not self.disabled else "#7d8a9a", p))
-
-    def set(self, v, animate=True):
-        self.value = bool(v)
-        start, target = self.pos, (1.0 if v else 0.0)
-        if not animate:
-            self.pos = target
-            self._draw()
-            return
-
-        def step(e):
-            self.pos = start + (target - start) * e
-            self._draw()
-        self.app.ticker.animate(("tg", id(self)), 0.22, step)
-
-    def click(self):
-        if self.disabled:
-            return
-        self.set(not self.value)
-        if self.command:
-            self.command(self.value)
-
-    def set_bg(self, c):
-        self.configure(bg=c)
-
-
-class Btn(tk.Canvas if tk else object):
-    STY = {"primary": (ACCENT, ACCENT_H, ACCENT_INK, None),
-           "ghost": ("#152030", "#1c2b40", TEXT, BORDER),
-           "soft": (ACCENT_DEEP, "#11495a", ACCENT_H, None),
-           "danger": ("#2a1519", "#3b1b21", BAD, "#45222a")}
-
-    def __init__(self, parent, app, text, command=None, kind="primary", bg=BG, width=None, height=36, icon=None):
-        self.app, self.kind, self.command, self.enabled, self.hover = app, kind, command, True, 0.0
-        self.font = app.f_btn
-        tw = app.f_btn.measure(text) + (px(22) if icon else 0)
-        self.W = width or tw + px(34)
-        self.H = px(height)
-        super().__init__(parent, width=self.W, height=self.H, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
-        fill, _, fg, ol = self.STY[kind]
-        self.body = round_rect(self, 1, 1, self.W - 1, self.H - 1, px(8), fill=fill, outline=ol or fill)
-        x = self.W / 2 - tw / 2
-        self.ic = None
-        if icon:
-            self.ic = self.create_text(x + px(8), self.H / 2, text=icon, font=app.f_icon_s, fill=fg)
-            x += px(22)
-        self.txt = self.create_text(x, self.H / 2, text=text, font=self.font, fill=fg, anchor="w")
-        self.bind("<Enter>", lambda e: self._hover(1))
-        self.bind("<Leave>", lambda e: self._hover(0))
-        self.bind("<ButtonPress-1>", self._press)
-        self.bind("<ButtonRelease-1>", self._release)
-
-    def _paint(self):
-        fill, hov, fg, ol = self.STY[self.kind]
-        if not self.enabled:
-            f, t, o = "#121a25", DIM, "#1a2433"
-        else:
-            f = lerp_color(fill, hov, self.hover)
-            t = fg
-            o = lerp_color(ol or fill, hov if not ol else BORDER_H, self.hover)
-        self.itemconfigure(self.body, fill=f, outline=o)
-        self.itemconfigure(self.txt, fill=t)
-        if self.ic:
-            self.itemconfigure(self.ic, fill=t)
-
-    def _hover(self, target):
-        if not self.enabled:
-            return
-        start = self.hover
-
-        def step(e):
-            self.hover = start + (target - start) * e
-            self._paint()
-        self.app.ticker.animate(("btn", id(self)), 0.16, step)
-
-    def _press(self, e):
-        if self.enabled:
-            self.move("all", 0, 1)
-            self._pressed = True
-
-    def _release(self, e):
-        if getattr(self, "_pressed", False):
-            self.move("all", 0, -1)
-            self._pressed = False
-            if self.enabled and 0 <= e.x <= self.W and 0 <= e.y <= self.H and self.command:
-                self.command()
-
-    def set_text(self, text):
-        """Change the label; the button grows/shrinks to fit it."""
-        self.itemconfigure(self.txt, text=text)
-        tw = self.font.measure(text) + (px(22) if self.ic else 0)
-        W = max(tw + px(34), getattr(self, "min_w", 0))
-        if W != self.W:
-            self.W = W
-            self.configure(width=W)
-            self.coords(self.body, *rr_points(1, 1, W - 1, self.H - 1, px(8)))
-        x = self.W / 2 - tw / 2
-        if self.ic:
-            self.coords(self.ic, x + px(8), self.H / 2)
-            x += px(22)
-        self.coords(self.txt, x, self.H / 2)
-
-    def set_enabled(self, v):
-        self.enabled = bool(v)
-        self.configure(cursor="hand2" if v else "arrow")
-        if not v:
-            self.hover = 0.0
-        self._paint()
-
-
-def chip(parent, kind, bg_parent):
-    bg, fg, text = CHIPS[kind]
-    return tk.Label(parent, text=text, bg=bg, fg=fg, font=APP.f_chip, padx=px(6), pady=0, bd=0)
-
-
-class ScrollArea(tk.Frame if tk else object):
-    """Canvas-backed scroll area with eased wheel scrolling and a slim auto-fading thumb."""
-
-    def __init__(self, parent, app, bg=BG):
-        super().__init__(parent, bg=bg)
-        self.app, self.bg = app, bg
-        self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
-        self.bar = tk.Canvas(self, bg=bg, width=px(6), highlightthickness=0, bd=0)
-        self.bar.pack(side="right", fill="y", padx=(px(4), 0))
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.inner = tk.Frame(self.canvas, bg=bg)
-        self.win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
-        self.inner.bind("<Configure>", lambda e: self._sync())
-        self.canvas.bind("<Configure>", self._on_canvas)
-        self.y = 0.0
-        self.target = 0.0
-        self.thumb = round_rect(self.bar, 0, 0, px(6), px(40), px(3), fill=bg, outline="")
-        self.thumb_t = 0.0
-        self._scrollarea = self
-        self.canvas._scrollarea = self
-
-    def _on_canvas(self, e):
-        self.canvas.itemconfigure(self.win, width=e.width)
-        self._sync()
-
-    def content_h(self):
-        return max(1, self.inner.winfo_reqheight())
-
-    def max_y(self):
-        return max(0, self.content_h() - self.canvas.winfo_height())
-
-    def _sync(self):
-        self.canvas.configure(scrollregion=(0, 0, self.canvas.winfo_width(), max(self.content_h(),
-                                                                                  self.canvas.winfo_height())))
-        if self.y > self.max_y():
-            self.target = self.y = self.max_y()
-        self._apply_y()
-
-    def _apply_y(self):
-        h = max(self.content_h(), self.canvas.winfo_height())
-        self.canvas.yview_moveto(self.y / h if h else 0)
-        vh = self.canvas.winfo_height()
-        if self.content_h() > vh + 2:
-            th = max(px(30), vh * vh / self.content_h())
-            ty = (vh - th) * (self.y / self.max_y() if self.max_y() else 0)
-            self.bar.coords(self.thumb, *rr_points(0, ty, px(6), ty + th, px(3)))
-        else:
-            self.bar.coords(self.thumb, 0, 0, 0, 0)
-
-    def _fade_thumb(self, show):
-        start = self.thumb_t
-        target = 1.0 if show else 0.0
-
-        def step(e):
-            self.thumb_t = start + (target - start) * e
-            self.bar.itemconfigure(self.thumb, fill=lerp_color(self.bg, "#2a3a50", self.thumb_t))
-        self.app.ticker.animate(("thumb", id(self)), 0.25, step)
-
-    def scroll(self, delta):
-        if self.max_y() <= 0:
-            return
-        self.target = min(max(0.0, self.target + delta), float(self.max_y()))
-        start, tgt = self.y, self.target
-
-        def step(e):
-            self.y = start + (tgt - start) * e
-            self._apply_y()
-        self.app.ticker.animate(("scroll", id(self)), 0.28, step)
-        self._fade_thumb(True)
-        if getattr(self, "_hide_job", None):
-            self.after_cancel(self._hide_job)
-        self._hide_job = self.after(900, lambda: self._fade_thumb(False))
-
-    def to_top(self):
-        self.y = self.target = 0
-        self._apply_y()
-
-
-class HoverCard(tk.Frame if tk else object):
-    """Flat card with an animated hover background + border."""
-
-    def __init__(self, parent, app, pad=(16, 12)):
-        super().__init__(parent, bg=CARD, highlightthickness=1, highlightbackground=BORDER, highlightcolor=BORDER)
+    def __init__(self, app):
         self.app = app
-        self.h = 0.0
-        self.sel = 0.0
-        self._bg_widgets = [self]
-        self._toggles = []
-        self.bind("<Enter>", lambda e: self._hover(True))
-        self.bind("<Leave>", self._leave)
+        tk = app.root.tk
+        sw, sh = app.root.winfo_screenwidth(), app.root.winfo_screenheight()
+        self.dims = {"page": (sw + 64, sh + 420)}  # one backdrop for the whole window (sidebar + pages)
+        self.img = {k: tk.call("image", "create", "photo", "-width", w, "-height", h) for k, (w, h) in self.dims.items()}
+        self.ready = {k: False for k in self.dims}
+        self.jobs = []
 
-    def track(self, *widgets):
-        self._bg_widgets += widgets
+    def ih(self, kind):
+        return self.dims[kind][1]
 
-    def _leave(self, e):
-        x, y = self.winfo_pointerxy()
-        w = self.winfo_containing(x, y)
-        while w is not None:
-            if w is self:
-                return
-            w = w.master
-        self._hover(False)
-
-    def _paint(self):
-        bg = lerp_color(CARD, CARD_H, self.h)
-        for w in self._bg_widgets:
-            try:
-                w.configure(bg=bg)
-            except tk.TclError:
-                pass
-        for t in self._toggles:
-            t.set_bg(bg)
-        border = lerp_color(lerp_color(BORDER, BORDER_H, self.h), BORDER_SEL, self.sel)
-        self.configure(highlightbackground=border, highlightcolor=border)
-
-    def _hover(self, on):
-        start, target = self.h, (1.0 if on else 0.0)
-
-        def step(e):
-            self.h = start + (target - start) * e
-            self._paint()
-        self.app.ticker.animate(("card", id(self)), 0.18, step)
-
-
-class TweakCard(HoverCard):
-    def __init__(self, parent, app, tw, disabled=False, extra_chip=None):
-        super().__init__(parent, app)
-        self.tw = tw
-        ok_c, reason, soft = compat(tw)
-        if not ok_c:
-            disabled, extra_chip = True, extra_chip or "na"
-        self.disabled = disabled
-        self.strip = tk.Frame(self, bg=CARD, width=px(3))
-        self.strip.pack(side="left", fill="y")
-        right = tk.Frame(self, bg=CARD)
-        right.pack(side="right", fill="y", padx=(0, px(16)))
-        self.toggle = Toggle(right, app, value=tw["id"] in app.selected, disabled=disabled,
-                             command=lambda v: app.set_selected(tw["id"], v, source=self))
-        self.toggle.pack(expand=True)
-        self._toggles.append(self.toggle)
-        body = tk.Frame(self, bg=CARD)
-        body.pack(side="left", fill="both", expand=True, padx=(px(13), px(10)), pady=px(11))
-        row = tk.Frame(body, bg=CARD)
-        row.pack(fill="x")
-        self.title = tk.Label(row, text=tw["title"], bg=CARD, fg=TEXT, font=app.f_card, anchor="w")
-        self.title.pack(side="left")
-        chips = tk.Frame(row, bg=CARD)
-        chips.pack(side="left", padx=(px(10), 0))
-        kinds = []
-        if tw.get("rec"):
-            kinds.append("rec")
-        kinds.append(tw.get("level") or "safe")
-        kinds += [k for k in tw.get("tags", ()) if k in CHIPS and k not in ("common", "uncommon")]
-        if tw.get("oneshot"):
-            kinds.append("oneshot")
-        if tw.get("reboot") and not tw.get("oneshot"):
-            kinds.append("reboot")
-        if extra_chip:
-            kinds.append(extra_chip)
-        for k in kinds:
-            chip(chips, k, CARD).pack(side="left", padx=(0, px(5)))
-        self.applied_chip = chip(chips, "applied", CARD)
-        self.more = tk.Label(row, text="Details", bg=CARD, fg=ACCENT, font=app.f_small, cursor="hand2")
-        self.more.pack(side="right")
-        self.more.bind("<Button-1>", lambda e: show_details(app, tw))
-        self.desc = tk.Label(body, text=tw["desc"], bg=CARD, fg=MUTED, font=app.f_body, anchor="w", justify="left")
-        self.desc.pack(fill="x", pady=(px(3), 0))
-        widgets = [right, body, row, self.title, chips, self.desc, self.more]
-        if tw.get("level") == "experimental" and tw.get("note"):
-            self.note = tk.Label(body, text="\u24D8  " + tw["note"], bg=CARD, fg="#b9a3e8", font=app.f_small,
-                                 anchor="w", justify="left")
-            self.note.pack(fill="x", pady=(px(4), 0))
-            widgets.append(self.note)
-        notes = ([f"Not supported on this PC: {reason}"] if not ok_c else []) + list(soft) + \
-                ([tw["warn"]] if tw.get("warn") else [])
-        if notes:
-            self.warn = tk.Label(body, text="\n".join("\u26A0  " + n for n in notes), bg=CARD,
-                                 fg=BAD if not ok_c else WARN, font=app.f_small, anchor="w", justify="left")
-            self.warn.pack(fill="x", pady=(px(4), 0))
-            widgets.append(self.warn)
-        self.track(*widgets)
-        self.bind("<Configure>", self._wrap)
-        for w in (self, body, row, self.title, self.desc, chips):
-            w.bind("<Button-1>", lambda e: self.toggle.click())
-            if w is not self:
-                w.configure(cursor="hand2" if not disabled else "arrow")
-        self.sel = 1.0 if self.toggle.value else 0.0
-        self._paint()
-        self._paint_strip()
-        self.set_applied(tw["id"] in app.applied)
-
-    def _wrap(self, e):
-        wl = max(px(240), e.width - px(110))
-        self.desc.configure(wraplength=wl)
-        if hasattr(self, "warn"):
-            self.warn.configure(wraplength=wl)
-        if hasattr(self, "note"):
-            self.note.configure(wraplength=wl)
-
-    def refresh_compat(self):
-        """Called once the hardware scan finishes: switches off cards whose requirements turned out unmet."""
-        if self.disabled or compat(self.tw)[0]:
-            return
-        self.disabled = True
-        self.toggle.disabled = True
-        self.toggle._draw()
-        if self.tw["id"] in self.app.selected:
-            self.app.set_selected(self.tw["id"], False)
-
-    def _paint_strip(self):
-        self.strip.configure(bg=lerp_color(CARD, ACCENT, self.sel))
-
-    def set_value(self, v, animate=True):
-        if self.toggle.value != v:
-            self.toggle.set(v, animate)
-        start, target = self.sel, (1.0 if v else 0.0)
-
-        def step(e):
-            self.sel = start + (target - start) * e
-            self._paint()
-            self._paint_strip()
-        if animate:
-            self.app.ticker.animate(("sel", id(self)), 0.25, step)
-        else:
-            step(1.0)
-
-    def set_applied(self, on):
-        if self.tw.get("oneshot") or on == getattr(self, "_applied_shown", False):
-            return
-        self._applied_shown = on
-        if on:
-            self.applied_chip.pack(side="left", padx=(0, px(5)))
-        else:
-            self.applied_chip.pack_forget()
-
-
-class Page(tk.Frame if tk else object):
-    def __init__(self, parent, app, title, subtitle):
-        super().__init__(parent, bg=BG)
-        self.app = app
-        head = tk.Frame(self, bg=BG)
-        head.pack(fill="x", padx=px(34), pady=(px(26), px(14)))
-        self.head = head
-        left = tk.Frame(head, bg=BG)
-        left.pack(side="left", fill="x", expand=True)
-        self.title_lbl = tk.Label(left, text=title, bg=BG, fg=TEXT, font=app.f_title, anchor="w")
-        self.title_lbl.pack(fill="x")
-        self.sub_lbl = tk.Label(left, text=subtitle, bg=BG, fg=MUTED, font=app.f_body, anchor="w", justify="left")
-        self.sub_lbl.pack(fill="x", pady=(px(2), 0))
-        left.bind("<Configure>", lambda e: self.sub_lbl.configure(wraplength=max(px(300), e.width - px(10))))
-        self.head_right = tk.Frame(head, bg=BG)
-        self.head_right.pack(side="right", anchor="s")
-
-    def on_show(self):
-        pass
-
-    def on_status(self, st):
-        pass
-
-    def on_selection(self):
-        pass
-
-
-class CategoryPage(Page):
-    def __init__(self, parent, app, cat):
-        title, sub = CATS[cat]
-        super().__init__(parent, app, title, sub)
-        self.cat = cat
-        self.ids = [t for t in ORDER if TWEAKS[t]["cat"] == cat]
-        self.counter = tk.Label(self.head_right, text="", bg=BG, fg=MUTED, font=app.f_small)
-        self.counter.pack(side="left", padx=(0, px(12)))
-        Btn(self.head_right, app, "Select all", lambda: self._all(True), kind="ghost", height=32).pack(side="left")
-        Btn(self.head_right, app, "Clear", lambda: self._all(False), kind="ghost", height=32).pack(side="left",
-                                                                                                    padx=(px(8), 0))
-        self.area = ScrollArea(self, app)
-        self.area.pack(fill="both", expand=True, padx=(px(34), px(18)), pady=(0, px(16)))
-        if cat == "fortnite":
-            self._banner()
-        for tid in self.ids:
-            card = TweakCard(self.area.inner, app, TWEAKS[tid])
-            card.pack(fill="x", pady=(0, px(8)), padx=(0, px(10)))
-            app.register_card(tid, card)
-        self.on_selection()
-
-    def _banner(self):
-        p = self.app.fortnite
-        f = tk.Frame(self.area.inner, bg=ACCENT_DEEP if p else "#2a2414")
-        f.pack(fill="x", pady=(0, px(10)), padx=(0, px(10)))
-        icon = "\uE73E" if p else "\uE7BA"
-        tk.Label(f, text=icon, font=self.app.f_icon, bg=f["bg"], fg=ACCENT if p else WARN).pack(side="left",
-                                                                                                  padx=px(14),
-                                                                                                  pady=px(10))
-        txt = (f"Fortnite found: {p}" if p else
-               "Fortnite was not found. Path-based tweaks (GPU preference, fullscreen optimizations) will be skipped.")
-        tk.Label(f, text=txt, font=self.app.f_small, bg=f["bg"], fg=TEXT, anchor="w", justify="left",
-                 wraplength=px(700)).pack(side="left", fill="x", pady=px(10))
-
-    def _all(self, v):
-        for tid in self.ids:
-            self.app.set_selected(tid, v)
-
-    def on_selection(self):
-        n = sum(1 for t in self.ids if t in self.app.selected)
-        self.counter.configure(text=f"{n} of {len(self.ids)} selected", fg=ACCENT if n else MUTED)
-
-
-class StartupPage(Page):
-    def __init__(self, parent, app):
-        super().__init__(parent, app, "Startup Apps",
-                         "Everything that launches with Windows. Toggle the ones you want disabled - this uses the same "
-                         "switch as Task Manager's Startup tab, so nothing is deleted.")
-        self.counter = tk.Label(self.head_right, text="", bg=BG, fg=MUTED, font=app.f_small)
-        self.counter.pack(side="left", padx=(0, px(12)))
-        Btn(self.head_right, app, "Refresh", self.refresh, kind="ghost", height=32, icon="\uE72C").pack(side="left")
-        self.area = ScrollArea(self, app)
-        self.area.pack(fill="both", expand=True, padx=(px(34), px(18)), pady=(0, px(16)))
-        self.cards = []
-        self.ids = []
-        self.placeholder = None
-        self.refresh()
-
-    def refresh(self):
-        for c in self.cards:
-            self.app.unregister_card(c.tw["id"], c)
-            c.destroy()
-        if self.placeholder is not None:
-            self.placeholder.destroy()
-            self.placeholder = None
-        self.cards, self.ids = [], []
-        items = list_startup()
-        if not items:
-            self.placeholder = tk.Label(self.area.inner, text="No startup entries found.", bg=BG, fg=MUTED,
-                                        font=self.app.f_body)
-            self.placeholder.pack(pady=px(30))
-        for it in items:
-            tw = make_startup_tweak(it["id"])
-            tw = dict(tw, desc=it["cmd"] or tw["desc"])
-            applied = it["id"] in self.app.applied
-            disabled = (not it["enabled"]) and not applied
-            card = TweakCard(self.area.inner, self.app, tw, disabled=disabled,
-                             extra_chip="disabled" if disabled else None)
-            card.pack(fill="x", pady=(0, px(8)), padx=(0, px(10)))
-            self.app.register_card(it["id"], card)
-            self.cards.append(card)
-            if not disabled:
-                self.ids.append(it["id"])
-        self.area.to_top()
-        self.on_selection()
-
-    def on_selection(self):
-        n = sum(1 for t in self.ids if t in self.app.selected)
-        self.counter.configure(text=f"{n} selected to disable", fg=ACCENT if n else MUTED)
-
-
-class StatTile(tk.Frame if tk else object):
-    def __init__(self, parent, app, caption, kind=None):
-        super().__init__(parent, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
-        self.app = app
-        tk.Label(self, text=caption, bg=CARD, fg=DIM, font=app.f_chip, anchor="w").pack(fill="x", padx=px(16),
-                                                                                         pady=(px(14), 0))
-        self.value = tk.Label(self, text="\u2014", bg=CARD, fg=TEXT, font=app.f_big, anchor="w")
-        self.value.pack(fill="x", padx=px(16))
-        self.sub = tk.Label(self, text="", bg=CARD, fg=MUTED, font=app.f_small, anchor="w")
-        self.sub.pack(fill="x", padx=px(16), pady=(0, px(6)))
-        self.kind = kind
-        self.cv = tk.Canvas(self, bg=CARD, height=px(34), highlightthickness=0, bd=0)
-        self.cv.pack(fill="x", padx=px(16), pady=(0, px(14)))
-        self.num = None
-        self.bar_v = 0.0
-        self.hist = []
-        self.cv.bind("<Configure>", lambda e: self.redraw())
-
-    def set_number(self, v, fmt="{:.0f}"):
-        start = self.num if self.num is not None else v
-        self.num = v
-
-        def step(e):
-            self.value.configure(text=fmt.format(start + (v - start) * e))
-        self.app.ticker.animate(("num", id(self)), 0.7, step)
-
-    def set_bar(self, frac):
-        start = self.bar_v
-
-        def step(e):
-            self.bar_v = start + (frac - start) * e
-            self.redraw()
-        self.app.ticker.animate(("bar", id(self)), 0.6, step)
-
-    def push(self, v):
-        self.hist = (self.hist + [v])[-40:]
-        self.redraw()
-
-    def redraw(self):
-        c = self.cv
-        c.delete("all")
-        w, h = c.winfo_width(), c.winfo_height()
-        if w < 10:
-            return
-        if self.kind == "bar":
-            y = h / 2
-            round_rect(c, 0, y - px(4), w, y + px(4), px(4), fill=TRACK_OFF, outline="")
-            fw = max(px(8), w * self.bar_v)
-            col = ACCENT if self.bar_v < 0.75 else (WARN if self.bar_v < 0.9 else BAD)
-            round_rect(c, 0, y - px(4), fw, y + px(4), px(4), fill=col, outline="")
-        elif self.kind == "spark" and len(self.hist) > 1:
-            n = 40
-            step = w / (n - 1)
-            off = n - len(self.hist)
-            pts = []
-            for i, v in enumerate(self.hist):
-                pts += [(off + i) * step, h - 2 - (h - 4) * v / 100.0]
-            c.create_polygon([pts[0], h] + pts + [pts[-2], h], fill=ACCENT_DEEP, outline="")
-            c.create_line(pts, fill=ACCENT, width=max(1, px(2)), smooth=True)
-        elif self.kind == "dots":
-            for i in range(24):
-                x = i * (w / 24) + px(3)
-                c.create_oval(x, h / 2 - px(2), x + px(4), h / 2 + px(2),
-                              fill=ACCENT if i < int(self.bar_v * 24) else TRACK_OFF, outline="")
-
-
-class DashboardPage(Page):
-    def __init__(self, parent, app):
-        super().__init__(parent, app, "Dashboard", "Your PC at a glance.")
-        self.head.pack_forget()
-        self.area = ScrollArea(self, app)
-        self.area.pack(fill="both", expand=True, padx=(px(34), px(18)), pady=(px(26), px(16)))
-        inner = self.area.inner
-        # hero
-        self.hero = tk.Canvas(inner, bg=BG, height=px(178), highlightthickness=0, bd=0)
-        self.hero.pack(fill="x", padx=(0, px(10)))
-        self.b_rec = Btn(self.hero, app, "Select recommended", self._select_rec, kind="primary", bg=CARD, icon="\uE735")
-        self.b_go = Btn(self.hero, app, "Review & apply", lambda: app.show("apply"), kind="ghost", bg=CARD,
-                        icon="\uE72A")
-        self.hero.bind("<Configure>", self._draw_hero)
-        # profiles
-        pc = tk.Frame(inner, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
-        pc.pack(fill="x", pady=(px(14), 0), padx=(0, px(10)))
-        tk.Label(pc, text="OPTIMIZATION PROFILES", bg=CARD, fg=DIM, font=app.f_chip, anchor="w").pack(
-            fill="x", padx=px(16), pady=(px(14), px(8)))
-        prow = tk.Frame(pc, bg=CARD)
-        prow.pack(fill="x", padx=px(16))
-        self.pdesc = tk.Label(pc, text="A profile selects only the tweaks this PC supports (never experimental ones) "
-                                       "and opens the review list - nothing changes until you press Apply.",
-                              bg=CARD, fg=MUTED, font=app.f_small, anchor="w", justify="left")
-        for key, (pname, pdesc, _) in PROFILES.items():
-            b = Btn(prow, app, pname, lambda k=key: app.apply_profile(k), kind="ghost", bg=CARD, height=32)
-            b.pack(side="left", padx=(0, px(8)))
-            b.bind("<Enter>", lambda e, d=pdesc: self.pdesc.configure(text=d, fg=TEXT), add="+")
-        self.pdesc.pack(fill="x", padx=px(16), pady=(px(8), px(4)))
-        pc.bind("<Configure>", lambda e: self.pdesc.configure(wraplength=max(px(300), e.width - px(40))))
-        brow = tk.Frame(pc, bg=CARD)
-        brow.pack(fill="x", padx=px(16), pady=(0, px(14)))
-        Btn(brow, app, "Save selection as Custom", app.save_custom, kind="ghost", bg=CARD, height=28).pack(side="left")
-        Btn(brow, app, "Run deep analysis", lambda: app.show("system"), kind="ghost", bg=CARD, height=28).pack(
-            side="left", padx=(px(8), 0))
-        # tiles
-        row = tk.Frame(inner, bg=BG)
-        row.pack(fill="x", pady=(px(14), 0), padx=(0, px(10)))
-        self.t_proc = StatTile(row, app, "PROCESSES", "dots")
-        self.t_cpu = StatTile(row, app, "CPU LOAD", "spark")
-        self.t_mem = StatTile(row, app, "MEMORY", "bar")
-        self.t_up = StatTile(row, app, "UPTIME", None)
-        for i, t in enumerate((self.t_proc, self.t_cpu, self.t_mem, self.t_up)):
-            row.grid_columnconfigure(i, weight=1, uniform="tiles")
-            t.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else px(10), 0))
-        # system info
-        sysc = tk.Frame(inner, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
-        sysc.pack(fill="x", pady=(px(14), 0), padx=(0, px(10)))
-        tk.Label(sysc, text="SYSTEM", bg=CARD, fg=DIM, font=app.f_chip, anchor="w").grid(
-            row=0, column=0, sticky="w", padx=px(16), pady=(px(14), px(6)))
-        si = app.sysinfo
-        rows = [("Processor", f"{si['cpu']}  \u00b7  {si['threads']} threads"), ("Graphics", si["gpu"]),
-                ("Windows", si["os"]), ("Memory", fmt_bytes(si["ram"]) + " installed"),
-                ("Fortnite", app.fortnite or "Not found"), ("Status", "Starting\u2026"),
-                ("Optimizations", "")]
-        self.sys_vals = {}
-        for i, (k, v) in enumerate(rows, start=1):
-            tk.Label(sysc, text=k, bg=CARD, fg=MUTED, font=app.f_body, anchor="w").grid(
-                row=i, column=0, sticky="w", padx=(px(16), px(20)), pady=px(3))
-            lv = tk.Label(sysc, text=v, bg=CARD, fg=TEXT, font=app.f_body, anchor="w", justify="left")
-            lv.grid(row=i, column=1, sticky="w", pady=px(3))
-            self.sys_vals[k] = lv
-        tk.Frame(sysc, bg=CARD, height=px(12)).grid(row=len(rows) + 1, column=0)
-        sysc.grid_columnconfigure(1, weight=1)
-        self.proc_base = None
-        self.update_counts()
-
-    def _draw_hero(self, e=None):
-        c = self.hero
-        c.delete("deco")
-        w, h = c.winfo_width(), c.winfo_height()
-        if w < 50:
-            return
-        round_rect(c, 1, 1, w - 1, h - 1, px(14), fill=CARD, outline=BORDER, tags="deco")
-        # big faint bolts on the right
-        draw_bolt(c, w - px(210), px(10), px(110), h - px(20), "#0f2733")
-        draw_bolt(c, w - px(120), px(48), px(58), h - px(90), "#0e2230")
-        c.addtag_all("deco")
-        c.create_text(px(30), px(30), text="Ready to drop in?", font=self.app.f_hero, fill=TEXT, anchor="nw",
-                      tags="deco")
-        c.create_text(px(30), px(72), text="Pick optimizations section by section, then apply them all at once. "
-                                           "Every change is backed up and can be undone from Restore.",
-                      font=self.app.f_body, fill=MUTED, anchor="nw", width=w - px(300), tags="deco")
-        c.create_window(px(30), h - px(26), window=self.b_rec, anchor="sw", tags="deco")
-        c.create_window(px(30) + self.b_rec.W + px(10), h - px(26), window=self.b_go, anchor="sw", tags="deco")
-
-    def _select_rec(self):
-        n = 0
-        for tid in ORDER:
-            if TWEAKS[tid].get("rec") and tid not in self.app.selected and compat(TWEAKS[tid])[0] \
-                    and TWEAKS[tid]["cat"] != "tools":
-                self.app.set_selected(tid, True)
-                n += 1
-        total = sum(1 for t in ORDER if TWEAKS[t].get("rec"))
-        self.app.toast(f"{total} recommended optimizations selected" + (f" ({n} new)" if n else ""), "ok")
-
-    def on_stats(self, s):
-        if self.proc_base is None:
-            self.proc_base = s["procs"]
-        self.t_proc.set_number(s["procs"])
-        d = s["procs"] - self.proc_base
-        self.t_proc.sub.configure(text=f"{self.proc_base} when the app opened" + (f"  ({d:+d})" if d else ""))
-        self.t_proc.set_bar(min(1.0, s["procs"] / 300.0))
-        self.t_cpu.set_number(s["cpu"], "{:.0f}%")
-        self.t_cpu.sub.configure(text="last 60 seconds")
-        self.t_cpu.push(s["cpu"])
-        self.t_mem.set_number(s["mem_pct"], "{:.0f}%")
-        self.t_mem.sub.configure(text=f"{fmt_bytes(s['mem_used'])} of {fmt_bytes(s['mem_total'])}")
-        self.t_mem.set_bar(s["mem_pct"] / 100.0)
-        self.t_up.value.configure(text=fmt_uptime(s["uptime"]))
-        self.t_up.sub.configure(text="since last restart")
-        self.t_up.cv.configure(height=1)
-
-    def on_status(self, st):
-        if st:
-            self.sys_vals["Status"].configure(
-                text=f"Running (v{st['version']})" + ("" if st.get("admin") else "  \u2014  NOT ADMIN"),
-                fg=OK if st.get("admin") else WARN)
-        else:
-            self.sys_vals["Status"].configure(text="Not ready", fg=BAD)
-        self.update_counts()
-
-    def update_counts(self):
-        self.sys_vals["Optimizations"].configure(
-            text=f"{len(self.app.applied)} applied  \u00b7  {len(self.app.selected)} selected")
-
-    def on_selection(self):
-        self.update_counts()
-
-
-class JobPanel(tk.Frame if tk else object):
-    def __init__(self, parent, app, lines=9):
-        super().__init__(parent, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
-        self.app = app
-        top = tk.Frame(self, bg=CARD)
-        top.pack(fill="x", padx=px(16), pady=(px(14), px(8)))
-        self.status = tk.Label(top, text="Idle", bg=CARD, fg=MUTED, font=app.f_card, anchor="w")
-        self.status.pack(side="left")
-        self.pct = tk.Label(top, text="", bg=CARD, fg=ACCENT, font=app.f_card, anchor="e")
-        self.pct.pack(side="right")
-        self.cv = tk.Canvas(self, bg=CARD, height=px(10), highlightthickness=0, bd=0)
-        self.cv.pack(fill="x", padx=px(16))
-        self.cv.bind("<Configure>", lambda e: self._draw())
-        self.frac = 0.0
-        self.shimmer = -1.0
-        self.running = False
-        box = tk.Frame(self, bg="#0a1018", highlightthickness=1, highlightbackground=BORDER)
-        box.pack(fill="both", expand=True, padx=px(16), pady=(px(12), px(16)))
-        self.text = tk.Text(box, height=lines, bg="#0a1018", fg=MUTED, font=app.f_mono, bd=0, relief="flat",
-                            highlightthickness=0, padx=px(10), pady=px(8), wrap="word", insertbackground=BG,
-                            selectbackground=ACCENT_DEEP, state="disabled", cursor="arrow")
-        self.text.pack(fill="both", expand=True)
-        for tag, col in (("info", MUTED), ("ok", OK), ("warn", WARN), ("err", BAD), ("time", DIM)):
-            self.text.tag_configure(tag, foreground=col)
-
-    def _draw(self):
-        c = self.cv
-        c.delete("all")
-        w, h = c.winfo_width(), c.winfo_height()
-        if w < 10:
-            return
-        round_rect(c, 0, 0, w, h, h / 2, fill=TRACK_OFF, outline="")
-        fw = w * self.frac
-        if fw > 2:
-            round_rect(c, 0, 0, max(h, fw), h, h / 2, fill=ACCENT, outline="")
-            if self.running and self.shimmer >= 0:
-                sx = -px(80) + (fw + px(80)) * self.shimmer
-                x1, x2 = max(0, sx), min(fw, sx + px(80))
-                if x2 > x1:
-                    c.create_rectangle(x1, px(2), x2, h - px(2), fill=ACCENT_H, outline="", stipple="gray50")
-
-    def set_progress(self, frac):
-        start = self.frac
-        frac = max(0.0, min(1.0, frac))
-
-        def step(e):
-            self.frac = start + (frac - start) * e
-            self._draw()
-        self.app.ticker.animate(("prog", id(self)), 0.45, step)
-
-    def set_running(self, on):
-        if on == self.running:
-            return
-        self.running = on
-        if on:
-            self._loop()
-
-    def _loop(self):
-        if not self.running:
-            self.shimmer = -1
-            self._draw()
-            return
-
-        def step(e):
-            self.shimmer = e
-            self._draw()
-        self.app.ticker.animate(("shim", id(self)), 1.4, step, ease=ease_in_out, done=self._loop)
-
-    def add_logs(self, logs):
-        if not logs:
-            return
-        self.text.configure(state="normal")
-        for seq, ts, lvl, msg in logs:
-            self.text.insert("end", time.strftime("%H:%M:%S  ", time.localtime(ts)), "time")
-            self.text.insert("end", msg + "\n", lvl if lvl in ("info", "ok", "warn", "err") else "info")
-        n = int(self.text.index("end-1c").split(".")[0])
-        if n > 800:
-            self.text.delete("1.0", f"{n - 800}.0")
-        self.text.configure(state="disabled")
-        self.text.see("end")
-
-    def show_job(self, job):
-        if not job:
-            return
-        total = max(1, job["total"])
-        if job["state"] == "running":
-            self.set_running(True)
-            verb = "Applying" if job["kind"] == "apply" else "Reverting"
-            self.status.configure(text=f"{verb} {job['done']}/{job['total']}  \u2014  {job['current']}", fg=TEXT)
-            self.pct.configure(text=f"{int(job['done'] / total * 100)}%")
-            self.set_progress(max(0.03, job["done"] / total))
-        else:
-            self.set_running(False)
-            col = OK if not job["failed"] else WARN
-            self.status.configure(text=f"Finished: {job['ok']} done \u00b7 {job['skipped']} skipped \u00b7 "
-                                       f"{job['failed']} failed", fg=col)
-            self.pct.configure(text="100%")
-            self.set_progress(1.0)
-
-
-class ApplyPage(Page):
-    def __init__(self, parent, app):
-        super().__init__(parent, app, "Apply",
-                         "Review your selection and apply everything in one go. The work keeps running in the background, "
-                         "so you can close this window at any time.")
-        body = tk.Frame(self, bg=BG)
-        body.pack(fill="both", expand=True, padx=px(34), pady=(0, px(20)))
-        top = tk.Frame(body, bg=BG)
-        top.pack(fill="x")
-        top.grid_columnconfigure(0, weight=3)
-        top.grid_columnconfigure(1, weight=2)
-        # selected list
-        lc = tk.Frame(top, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
-        lc.grid(row=0, column=0, sticky="nsew")
-        lh = tk.Frame(lc, bg=CARD)
-        lh.pack(fill="x", padx=px(16), pady=(px(14), px(6)))
-        self.sel_title = tk.Label(lh, text="SELECTED", bg=CARD, fg=DIM, font=app.f_chip, anchor="w")
-        self.sel_title.pack(side="left")
-        holder = tk.Frame(lc, bg=CARD, height=px(230))
-        holder.pack(fill="both", expand=True, padx=(px(16), px(8)), pady=(0, px(12)))
-        holder.pack_propagate(False)
-        self.list = ScrollArea(holder, app, bg=CARD)
-        self.list.pack(fill="both", expand=True)
-        # options
-        oc = tk.Frame(top, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
-        oc.grid(row=0, column=1, sticky="nsew", padx=(px(12), 0))
-        tk.Label(oc, text="OPTIONS", bg=CARD, fg=DIM, font=app.f_chip, anchor="w").pack(fill="x", padx=px(16),
-                                                                                       pady=(px(14), px(8)))
-        r = tk.Frame(oc, bg=CARD)
-        r.pack(fill="x", padx=px(16))
-        self.rp = Toggle(r, app, value=app.ui_prefs.get("restore_point", True), bg=CARD,
-                         command=lambda v: app.set_pref("restore_point", v))
-        self.rp.pack(side="right")
-        tk.Label(r, text="Create a System Restore point first", bg=CARD, fg=TEXT, font=app.f_body,
-                 anchor="w").pack(side="left")
-        self.summary = tk.Label(oc, text="", bg=CARD, fg=MUTED, font=app.f_small, anchor="w", justify="left")
-        self.summary.pack(fill="x", padx=px(16), pady=(px(12), 0))
-        oc.bind("<Configure>", lambda e: self.summary.configure(wraplength=max(px(200), e.width - px(40))))
-        bb = tk.Frame(oc, bg=CARD)
-        bb.pack(fill="x", side="bottom", padx=px(16), pady=px(16))
-        self.apply_btn = Btn(bb, app, "Apply optimizations", self._apply, kind="primary", bg=CARD, height=42,
-                             icon="\uE945")
-        self.apply_btn.min_w = self.apply_btn.W
-        self.apply_btn.pack(side="left")
-        Btn(bb, app, "Clear", self._clear, kind="ghost", bg=CARD, height=42).pack(side="left", padx=(px(8), 0))
-        # restart banner (hidden until needed)
-        self.banner = tk.Frame(body, bg="#2b2414", highlightthickness=1, highlightbackground="#4a3d1a")
-        tk.Label(self.banner, text="\uE7E8", font=app.f_icon, bg="#2b2414", fg=WARN).pack(side="left", padx=px(16),
-                                                                                           pady=px(12))
-        tk.Label(self.banner, text="Restart your PC to finish applying these optimizations.", bg="#2b2414", fg=TEXT,
-                 font=app.f_card).pack(side="left")
-        Btn(self.banner, app, "Later", self._hide_banner, kind="ghost", bg="#2b2414", height=34).pack(
-            side="right", padx=(px(8), px(14)))
-        Btn(self.banner, app, "Restart now", app.restart_pc, kind="primary", bg="#2b2414", height=34).pack(side="right")
-        self.job = JobPanel(body, app)
-        self.job.pack(fill="both", expand=True, pady=(px(14), 0))
-        self._dirty = True
-        self.on_selection()
-
-    def _hide_banner(self):
-        self.banner.pack_forget()
-
-    def show_banner(self):
-        if not self.banner.winfo_ismapped():
-            self.banner.pack(fill="x", pady=(px(14), 0), before=self.job)
-
-    def _clear(self):
-        for tid in list(self.app.selected):
-            self.app.set_selected(tid, False)
-
-    def _apply(self):
-        ids = sorted(self.app.selected, key=order_key)
-        if not ids:
-            self.app.toast("Select at least one optimization first.", "warn")
-            return
-        if not self.app.engine_online:
-            self.app.toast("Still starting up, try again in a second.", "err")
-            return
-        self.apply_btn.set_enabled(False)
-
-        def done(res):
-            self.apply_btn.set_enabled(True)
-            if res and res.get("ok"):
-                self.app.toast(f"Applying {len(ids)} optimizations\u2026", "info")
-                self.app.clear_selection()
+    def start(self):
+        todo = []
+        for kind, (w, h) in self.dims.items():
+            hw, hh = (w + 1) // 2, (h + 1) // 2
+            path = os.path.join(DATA_DIR, f"galaxy_{kind}_{hw}x{hh}_v{self.VERSION}.ppm")
+            if os.path.isfile(path):
+                self._reveal(kind, path)
             else:
-                self.app.toast((res or {}).get("error", "Something went wrong."), "err")
-        self.app.link.call_async("apply", done, ids=ids, restore_point=self.rp.value)
-
-    def on_show(self):
-        if self._dirty:
-            self._rebuild()
-
-    def on_selection(self):
-        self._dirty = True
-        if self.app.current == "apply" and not getattr(self, "_rb_job", None):
-            def later():
-                self._rb_job = None
-                if self._dirty:
-                    self._rebuild()
-            self._rb_job = self.after(40, later)  # debounced: "Select all" fires many changes at once
-        n = len(self.app.selected)
-        reboot = sum(1 for t in self.app.selected if (get_tweak(t) or {}).get("reboot"))
-        self.sel_title.configure(text=f"SELECTED  \u00b7  {n}")
-        sel = [get_tweak(t) for t in self.app.selected if get_tweak(t)]
-        notes = []
-        bad = [t["title"] for t in sel if not compat(t)[0]]
-        if bad:
-            notes.append(f"\u26A0 {len(bad)} not supported on this PC - they will be skipped.")
-        adv = sum(1 for t in sel if t.get("level") == "advanced")
-        exp = sum(1 for t in sel if t.get("level") == "experimental")
-        if adv or exp:
-            notes.append(f"\u26A0 {adv} advanced / {exp} experimental - click their names to read the trade-offs.")
-        for t in sel:
-            g = t.get("group")
-            if g:
-                other = [o for o in self.app.applied if o != t["id"] and (get_tweak(o) or {}).get("group") == g]
-                if other:
-                    notes.append(f"\u26A0 '{t['title']}' needs '{get_tweak(other[0])['title']}' reverted first "
-                                 "(Restore page).")
-        if not is_admin() and any(needs_admin(t) for t in sel):
-            notes.append("\u26A0 Windows will ask for administrator permission when you press Apply - the "
-                         "admin part runs in a short hidden helper that closes when it's done.")
-        self.summary.configure(text=(f"{n} item(s) will be applied. {reboot} of them need a restart to take effect.\n"
-                                     "Originals are saved so you can revert any of them later. Click any name to "
-                                     "see exactly what it changes.\n" + "\n".join(notes))
-                               if n else "Nothing selected yet. Pick a profile on the Dashboard or optimizations "
-                                         "from the sections on the left.")
-        self.apply_btn.set_text(f"Apply {n} optimization{'s' if n != 1 else ''}" if n else "Apply optimizations")
-
-    def _rebuild(self):
-        self._dirty = False
-        for w in self.list.inner.winfo_children():
-            w.destroy()
-        ids = sorted(self.app.selected, key=order_key)
-        if not ids:
-            tk.Label(self.list.inner, text="Your selection is empty.", bg=CARD, fg=DIM, font=self.app.f_body,
-                     anchor="w").pack(fill="x", pady=px(6))
-        last_cat = None
-        for tid in ids:
-            tw = get_tweak(tid)
-            if not tw:
-                continue
-            cat = tw["cat"]
-            if cat != last_cat:
-                name = cat_name(cat)
-                tk.Label(self.list.inner, text=name.upper(), bg=CARD, fg=ACCENT, font=self.app.f_chip,
-                         anchor="w").pack(fill="x", pady=(px(8) if last_cat else 0, px(2)))
-                last_cat = cat
-            row = tk.Frame(self.list.inner, bg=CARD)
-            row.pack(fill="x")
-            x = tk.Label(row, text="\uE711", font=self.app.f_icon_s, bg=CARD, fg=DIM, cursor="hand2")
-            x.pack(side="right", padx=(0, px(8)))
-            x.bind("<Button-1>", lambda e, t=tid: self.app.set_selected(t, False))
-            x.bind("<Enter>", lambda e, w=x: w.configure(fg=BAD))
-            x.bind("<Leave>", lambda e, w=x: w.configure(fg=DIM))
-            if tw.get("reboot") and not tw.get("oneshot"):
-                tk.Label(row, text="restart", bg=CARD, fg=WARN, font=self.app.f_small).pack(side="right",
-                                                                                            padx=(px(6), px(6)))
-            lvl = tw.get("level") or "safe"
-            if lvl != "safe":
-                tk.Label(row, text=lvl, bg=CARD, fg=WARN if lvl == "advanced" else "#c4a5fc",
-                         font=self.app.f_small).pack(side="right", padx=(px(6), px(2)))
-            lt = tk.Label(row, text=tw["title"], bg=CARD, fg=TEXT if compat(tw)[0] else DIM, font=self.app.f_body,
-                          anchor="w", cursor="hand2")
-            lt.pack(side="left", fill="x", expand=True)
-            lt.bind("<Button-1>", lambda e, t=tw: show_details(self.app, t))
-            lt.bind("<Enter>", lambda e, w=lt: w.configure(fg=ACCENT))
-            lt.bind("<Leave>", lambda e, w=lt, c=TEXT if compat(tw)[0] else DIM: w.configure(fg=c))
-        self.list.to_top()
-
-
-class RestorePage(Page):
-    def __init__(self, parent, app):
-        super().__init__(parent, app, "Restore",
-                         "Every applied optimization saved the original setting first. Revert one, or everything.")
-        Btn(self.head_right, app, "Verify applied", self._verify, kind="ghost", height=34).pack(side="left",
-                                                                                              padx=(0, px(8)))
-        Btn(self.head_right, app, "Export backup", lambda: export_backup(app), kind="ghost", height=34).pack(
-            side="left", padx=(0, px(8)))
-        self.rev_all = Btn(self.head_right, app, "Revert everything", self._revert_all, kind="danger", height=34,
-                           icon="\uE777")
-        self.rev_all.pack(side="left")
-        self.vstat = {}
-        body = tk.Frame(self, bg=BG)
-        body.pack(fill="both", expand=True, padx=px(34), pady=(0, px(20)))
-        self.area = ScrollArea(body, app)
-        self.area.pack(fill="both", expand=True)
-        self.job = JobPanel(body, app, lines=6)
-        self.job.pack(fill="x", pady=(px(14), 0))
-        self._sig = None
-        self.rebuild()
-
-    def rebuild(self):
-        applied = self.app.applied
-        sig = tuple(sorted(applied))
-        if sig == self._sig:
+                todo.append((kind, galaxy_painter(hw, hh, 7 if kind == "page" else 9, kind, path)))
+        R = px(72)
+        path = os.path.join(DATA_DIR, f"planet_{R}_v{self.VERSION + 1}.png")
+        if os.path.isfile(path):
+            self.planet_file = path
+        else:
+            todo.append(("planet", planet_painter(R, path)))
+        if not todo:
             return
-        self._sig = sig
-        for w in self.area.inner.winfo_children():
-            w.destroy()
-        ids = sorted(applied, key=order_key)
-        self.rev_all.set_enabled(bool(ids))
-        if not ids:
-            f = tk.Frame(self.area.inner, bg=BG)
-            f.pack(fill="x", pady=px(40))
-            tk.Label(f, text="\uE777", font=(self.app.icon_family, 28), bg=BG, fg=DIM).pack()
-            tk.Label(f, text="Nothing to restore - no optimizations are applied.", bg=BG, fg=MUTED,
-                     font=self.app.f_body).pack(pady=(px(10), 0))
-            return
-        for tid in ids:
-            tw = get_tweak(tid)
-            if not tw:
-                continue
-            card = HoverCard(self.area.inner, self.app)
-            card.pack(fill="x", pady=(0, px(8)), padx=(0, px(10)))
-            b = Btn(card, self.app, "Revert", lambda t=tid: self._revert([t]), kind="ghost", bg=CARD, height=32)
-            b.pack(side="right", padx=px(14))
-            info = tk.Frame(card, bg=CARD)
-            info.pack(side="left", fill="x", expand=True, padx=px(16), pady=px(11))
-            t1 = tk.Label(info, text=tw["title"], bg=CARD, fg=TEXT, font=self.app.f_card, anchor="w")
-            t1.pack(fill="x")
-            when = time.strftime("%d %b %Y, %H:%M", time.localtime(applied[tid]))
-            t2 = tk.Label(info, text=f"{cat_name(tw['cat'])}  \u00b7  applied {when}", bg=CARD,
-                          fg=MUTED, font=self.app.f_small, anchor="w")
-            t2.pack(fill="x")
-            vs = self.vstat.get(tid)
-            if vs:
-                t3 = tk.Label(info, text={"active": "\u2714 verified: active", "partial": "\u26A0 partially active - "
-                                          "something changed it back", "inactive": "\u2716 no longer active - revert "
-                                          "and apply again", "unchecked": "\u2013 not checkable automatically"}[vs],
-                              bg=CARD, fg={"active": OK, "partial": WARN, "inactive": BAD, "unchecked": DIM}[vs],
-                              font=self.app.f_small, anchor="w")
-                t3.pack(fill="x")
-                card.track(t3)
-            card.track(info, t1, t2)
-            card._buttons = [b]
-            orig = card._paint
-
-            def paint(card=card, b=b, orig=orig):
-                orig()
-                b.configure(bg=lerp_color(CARD, CARD_H, card.h))
-            card._paint = paint
-        self.area.to_top()
-
-    def _revert(self, ids):
-        if not self.app.engine_online:
-            self.app.toast("Still starting up, try again in a second.", "err")
-            return
-
-        def done(res):
-            if res and res.get("ok"):
-                self.app.toast(f"Reverting {len(ids)} item(s)\u2026", "info")
-            else:
-                self.app.toast((res or {}).get("error", "Something went wrong."), "err")
-        self.app.link.call_async("revert", done, ids=ids)
-
-    def _verify(self):
-        ids = list(self.app.applied)
-        if not ids:
-            self.app.toast("Nothing is applied.", "info")
-            return
-        self.app.toast("Re-reading the live settings\u2026", "info")
+        self.done = []
 
         def work():
-            return {t: verify_tweak(get_tweak(t))[0] for t in ids if get_tweak(t)}
+            old = sys.getswitchinterval()
+            sys.setswitchinterval(0.001)  # hand the UI thread the GIL quickly while painting
+            try:
+                for kind, gen in todo:
+                    out = None
+                    try:
+                        for out in gen:
+                            pass
+                    except Exception:
+                        out = None
+                    if out:
+                        self.done.append((kind, out))
+            finally:
+                sys.setswitchinterval(old)
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
+        self.app.ticker.add_loop("galaxy_poll", self._poll)
 
-        def done(res):
-            if isinstance(res, Exception):
-                self.app.toast(f"Verify failed: {res}", "err")
-                return
-            self.vstat = res
-            self._sig = None
-            self.rebuild()
-            bad = sum(1 for v in res.values() if v in ("partial", "inactive"))
-            self.app.toast(f"{len(res)} checked: " + (f"{bad} changed back since applying." if bad else
-                                                      "everything checkable is still active."),
-                           "warn" if bad else "ok", 5)
-        self.app.bg(work, done)
+    planet_file = None
 
-    def _revert_all(self):
-        ids = sorted(self.app.applied, key=order_key, reverse=True)
-        if ids and messagebox.askyesno(APP_NAME, f"Revert all {len(ids)} applied optimizations to their original "
-                                                 f"settings?", parent=self.app.root):
-            self._revert(ids)
-
-    def on_show(self):
-        self.rebuild()
-
-    def on_status(self, st):
-        if self.winfo_ismapped():
-            self.rebuild()
-
-
-class LivePage(Page):
-    FEATURES = [
-        ("timer", "0.5 ms timer resolution",
-         "Holds Windows' system timer at its finest resolution while the app runs. Sleep() calls in games and drivers "
-         "wake up on time, which smooths frame pacing and input. Released instantly when turned off."),
-        ("fn_boost", "Fortnite priority booster",
-         "Watches for FortniteClient-Win64-Shipping.exe and raises it to High priority the moment it starts."),
-        ("bg_deprio", "Background de-prioritizer",
-         "While Fortnite runs, known background apps (OneDrive, Teams, Steam/Epic web helpers, Widgets...) drop to "
-         "Below Normal priority. Restored automatically when you close the game."),
-        ("standby", "Smart standby-memory cleaner (experimental)",
-         "While Fortnite runs, empties the standby list only when free RAM drops under 1 GB. Standby memory is a "
-         "cache, so this only helps low-RAM systems that actually stutter - benchmark before keeping it on."),
-        ("bg_close", "Auto-close background apps while gaming",
-         "While Fortnite runs, keeps ending Widgets, Phone Link, Game Bar, OneDrive, updaters and similar helpers "
-         "the moment they pop up. Never touches Epic, anti-cheat, Discord, browsers or Teams."),
-    ]
-
-    def __init__(self, parent, app):
-        super().__init__(parent, app, "Live Booster",
-                         "Real-time boosts that run in the background. These apply instantly - no restart needed - "
-                         "and keep working after you close this window.")
-        self.area = ScrollArea(self, app)
-        self.area.pack(fill="both", expand=True, padx=(px(34), px(18)), pady=(0, px(16)))
-        inner = self.area.inner
-        self.toggles, self.infos = {}, {}
-        for key, title, desc in self.FEATURES:
-            self._card(inner, key, title, desc)
-        tk.Label(inner, text="QUICK ACTIONS", bg=BG, fg=DIM, font=app.f_chip, anchor="w").pack(
-            fill="x", pady=(px(16), px(8)))
-        acts = tk.Frame(inner, bg=BG)
-        acts.pack(fill="x")
-        Btn(acts, app, "Launch Fortnite", self._launch, kind="primary", icon="\uE768").pack(side="left")
-        Btn(acts, app, "Free standby RAM", lambda: self._action("purge_standby", "Standby memory released"),
-            kind="ghost", icon="\uE9D9").pack(side="left", padx=(px(8), 0))
-        Btn(acts, app, "Flush DNS", lambda: self._action("flush_dns", "DNS cache flushed"), kind="ghost",
-            icon="\uE774").pack(side="left", padx=(px(8), 0))
-
-    def _card(self, parent, key, title, desc):
-        card = HoverCard(parent, self.app)
-        card.pack(fill="x", pady=(0, px(8)), padx=(0, px(10)))
-        right = tk.Frame(card, bg=CARD)
-        right.pack(side="right", fill="y", padx=(0, px(16)))
-        tg = Toggle(right, self.app, value=False, command=lambda v, k=key: self._set(k, v))
-        tg.pack(expand=True)
-        card._toggles.append(tg)
-        body = tk.Frame(card, bg=CARD)
-        body.pack(side="left", fill="both", expand=True, padx=px(16), pady=px(12))
-        row = tk.Frame(body, bg=CARD)
-        row.pack(fill="x")
-        t = tk.Label(row, text=title, bg=CARD, fg=TEXT, font=self.app.f_card, anchor="w")
-        t.pack(side="left")
-        info = tk.Label(row, text="", bg=CARD, fg=ACCENT, font=self.app.f_small, anchor="e")
-        info.pack(side="right")
-        d = tk.Label(body, text=desc, bg=CARD, fg=MUTED, font=self.app.f_body, anchor="w", justify="left")
-        d.pack(fill="x", pady=(px(3), 0))
-        card.bind("<Configure>", lambda e: d.configure(wraplength=max(px(240), e.width - px(110))))
-        card.track(right, body, row, t, info, d)
-        self.toggles[key], self.infos[key] = tg, info
-
-    def _set(self, key, v):
-        tg = self.toggles[key]
-        if not self.app.engine_online:
-            tg.set(not v)
-            self.app.toast("Still starting up, try again in a second.", "err")
-            return
-        self._pending = time.time()
-
-        def done(res):
-            if not (res and res.get("ok")):
-                tg.set(not v)
-                self.app.toast((res or {}).get("error", "Something went wrong."), "err")
+    def _poll(self, now, dt):
+        while self.done:
+            kind, path = self.done.pop(0)
+            if kind == "planet":
+                self.planet_file = path
+                home = self.app.pages.get("home")
+                if home:
+                    home.planet.use_image(path, self, home.sc.sky)
             else:
-                self.app.toast(("Enabled: " if v else "Disabled: ") +
-                               dict((k, t) for k, t, _ in self.FEATURES).get(key, key), "ok" if v else "info")
-        self.app.link.call_async("live_set", done, key=key, value=v)
+                self._reveal(kind, path)
+        return bool(self.done) or self.worker.is_alive()
 
-    def _action(self, name, msg):
-        self.app.link.call_async("action", lambda r: self.app.toast(msg if r and r.get("ok") else "Action failed.",
-                                                                    "ok" if r and r.get("ok") else "err"), name=name)
-
-    def _launch(self):
+    def _reveal(self, kind, path):
+        tk = self.app.root.tk
         try:
-            os.startfile("com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite"
-                         "?action=launch&silent=true")
-            self.app.toast("Launching Fortnite through the Epic Games Launcher\u2026", "info")
-        except OSError:
-            self.app.toast("Epic Games Launcher not found.", "err")
-
-    def on_status(self, st):
-        if not st or time.time() - getattr(self, "_pending", 0) < 1.5:
+            half = tk.call("image", "create", "photo", "-file", path)
+        except Exception:
             return
-        live, li = st.get("live", {}), st.get("live_info", {})
-        for k in LIVE_KEYS:
-            if self.toggles[k].value != bool(live.get(k)):
-                self.toggles[k].set(bool(live.get(k)))
-        self.infos["timer"].configure(text=f"current {li.get('timer_ms', 0):.2f} ms")
-        fn = li.get("fortnite")
-        self.infos["fn_boost"].configure(text="Fortnite running" if fn else "Fortnite not running",
-                                         fg=OK if fn else DIM)
-        self.infos["bg_deprio"].configure(text=f"{li.get('deprio', 0)} apps lowered" if fn else "", fg=ACCENT)
-        self.infos["standby"].configure(text=f"{li.get('purges', 0)} purges this session")
-        self.infos["bg_close"].configure(text=f"{li.get('closed', 0)} apps closed" if fn else "", fg=ACCENT)
+        try:
+            tk.call(self.img[kind], "copy", half, "-zoom", 2, 2)  # shown in one go - no stripes, no flicker
+        finally:
+            _safe(lambda: tk.call("image", "delete", half))
+        self.ready[kind] = True
+        self.app.flush()
+
+
+def galaxy_painter(w, h, seed, kind, path):
+    """Generator: paints the galaxy one row per step (yields None), writes a PPM and finally yields its path."""
+    rnd = _Rng(seed)
+    exp, sqrt, atan2, log, cos = math.exp, math.sqrt, math.atan2, math.log, math.cos
+    if kind == "page":
+        top, bot = (12, 6, 28), (5, 3, 11)
+        blobs = [(0.84, 0.16, 0.36, 0.30, (124, 58, 237), 0.62), (0.12, 0.82, 0.32, 0.26, (219, 39, 119), 0.46),
+                 (0.55, 0.52, 0.40, 0.22, (79, 70, 229), 0.40), (0.04, 0.08, 0.24, 0.22, (162, 28, 175), 0.38),
+                 (0.97, 0.72, 0.24, 0.30, (34, 211, 238), 0.16), (0.42, 0.20, 0.22, 0.12, (192, 132, 252), 0.22),
+                 (0.68, 0.92, 0.30, 0.14, (168, 85, 247), 0.30)]
+        nstars, galaxy = int(w * h / 160), (0.30, 0.80, 0.105)
+    else:
+        top, bot = (20, 11, 46), (6, 3, 13)
+        blobs = [(0.1, 0.05, 0.9, 0.16, (124, 58, 237), 0.42), (0.9, 0.62, 0.8, 0.22, (219, 39, 119), 0.18),
+                 (0.3, 0.95, 0.9, 0.18, (79, 70, 229), 0.24)]
+        nstars, galaxy = int(w * h / 210), None
+    octs = []
+    for gw, amp in ((6, 0.52), (15, 0.30), (38, 0.18)):
+        gh = max(2, int(gw * h / max(1, w)) + 1)
+        g = [[rnd() for _ in range(gw + 2)] for _ in range(gh + 2)]
+        xs = [x * gw / w for x in range(w)]
+        xi = [int(v) for v in xs]
+        xf = [v - int(v) for v in xs]
+        octs.append((g, gh, xi, [f * f * (3 - 2 * f) for f in xf], amp))
+    gxs = [[exp(-(((x / w) - b[0]) / b[2]) ** 2) for x in range(w)] for b in blobs]
+    dith = [(rnd() - 0.5) * 2.4 for _ in range(w + 131)]
+    rows = []
+    for y in range(h):
+        fy = y / h
+        n = [0.0] * w
+        for g, gh, xi, xf, amp in octs:
+            v = fy * gh
+            yi = int(v)
+            yf = v - yi
+            yf = yf * yf * (3 - 2 * yf)
+            r0, r1 = g[yi], g[yi + 1]
+            row = [a + (b - a) * yf for a, b in zip(r0, r1)]
+            n = [nn + amp * (row[i] + (row[i + 1] - row[i]) * f) for nn, i, f in zip(n, xi, xf)]
+        cl = [v * v * 2.1 for v in n]
+        R = [top[0] + (bot[0] - top[0]) * fy] * w
+        G = [top[1] + (bot[1] - top[1]) * fy] * w
+        B = [top[2] + (bot[2] - top[2]) * fy] * w
+        for (cx, cy, rx, ry, (cr, cg, cb), s), gx in zip(blobs, gxs):
+            a = s * exp(-((fy - cy) / ry) ** 2)
+            if a < 0.004:
+                continue
+            I = [a * u * c for u, c in zip(gx, cl)]
+            R = [p + cr * i for p, i in zip(R, I)]
+            G = [p + cg * i for p, i in zip(G, I)]
+            B = [p + cb * i for p, i in zip(B, I)]
+        o = (y * 53) % 131
+        d = dith[o:o + w]
+        line = bytearray(w * 3)
+        line[0::3] = bytes(255 if v > 254 else int(v + e) if v + e > 0 else 0 for v, e in zip(R, d))
+        line[1::3] = bytes(255 if v > 254 else int(v + e) if v + e > 0 else 0 for v, e in zip(G, d))
+        line[2::3] = bytes(255 if v > 254 else int(v + e) if v + e > 0 else 0 for v, e in zip(B, d))
+        rows.append(line)
+        yield None
+
+    def add(x, y, col, k):
+        if 0 <= x < w and 0 <= y < h:
+            ln, i = rows[y], x * 3
+            ln[i] = min(255, ln[i] + int(col[0] * k))
+            ln[i + 1] = min(255, ln[i + 1] + int(col[1] * k))
+            ln[i + 2] = min(255, ln[i + 2] + int(col[2] * k))
+    if galaxy:
+        gcx, gcy, gr = galaxy[0] * w, galaxy[1] * h, galaxy[2] * w
+        tilt, ca, sa = 0.42, cos(0.5), math.sin(0.5)
+        for y in range(max(0, int(gcy - gr)), min(h, int(gcy + gr))):
+            for x in range(max(0, int(gcx - gr * 1.3)), min(w, int(gcx + gr * 1.3))):
+                dx, dy = x - gcx, y - gcy
+                rx_, ry_ = (dx * ca + dy * sa), (-dx * sa + dy * ca) / tilt
+                r = sqrt(rx_ * rx_ + ry_ * ry_) / gr
+                if r > 1.25:
+                    continue
+                th = atan2(ry_, rx_)
+                arm = (0.5 + 0.5 * cos(2 * th - 5.2 * log(r + 0.06))) ** 3
+                k = arm * exp(-r * 2.6) * 0.95 + exp(-(r / 0.07) ** 2) * 1.5 + exp(-r * 5) * 0.25
+                if k > 0.01:
+                    add(x, y, (176, 140, 255) if r > 0.12 else (255, 228, 246), min(1.6, k))
+            yield None
+    pal = ((255, 255, 255), (233, 220, 255), (245, 208, 254), (199, 210, 254), (165, 243, 252), (255, 236, 210))
+    for i in range(nstars):
+        x, y = int(rnd() * w), int(rnd() * h)
+        b = rnd() ** 2.4
+        col = pal[int(rnd() * len(pal))]
+        add(x, y, col, 0.25 + 0.75 * b)
+        if b > 0.45:
+            for ax, ay in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                add(x + ax, y + ay, col, 0.38 * b)
+        if b > 0.82:
+            for ax, ay in ((2, 0), (-2, 0), (0, 2), (0, -2)):
+                add(x + ax, y + ay, col, 0.18 * b)
+        if i % 400 == 0:
+            yield None
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(b"P6\n%d %d\n255\n" % (w, h))
+            for ln in rows:
+                f.write(ln)
+        os.replace(tmp, path)
+    except OSError:
+        return
+    yield path
+
+
+def write_png(path, w, h, rows):
+    """Minimal RGBA PNG writer (rows: bytes of w*4) - Tk shows PNG alpha natively."""
+    def chunk(t, d):
+        return len(d).to_bytes(4, "big") + t + d + (zlib.crc32(t + d) & 0xFFFFFFFF).to_bytes(4, "big")
+    raw = b"".join(b"\x00" + bytes(r) for r in rows)
+    data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", w.to_bytes(4, "big") + h.to_bytes(4, "big") + bytes([8, 6, 0, 0, 0]))
+            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "wb") as f:
+        f.write(data)
+    os.replace(path + ".tmp", path)
+
+
+def planet_painter(R, path):
+    """Generator: a lit, banded gas giant with its ring (back half behind the disc, front half over it), rim
+    light, a specular glint and a soft violet atmosphere - one RGBA image."""
+    sqrt, exp, sin, atan2 = math.sqrt, math.exp, math.sin, math.atan2
+    W, H = int(R * 4.3) + 2, int(R * 3.0) + 2
+    cx, cy = W / 2, H / 2
+    lx, ly, lz = -0.52, -0.6, 0.6
+    ln = sqrt(lx * lx + ly * ly + lz * lz)
+    lx, ly, lz = lx / ln, ly / ln, lz / ln
+    stops = ((14, 6, 34), (46, 14, 102), (91, 33, 182), (139, 92, 246), (196, 181, 253), (245, 236, 255))
+    RA, RB = 1.95, 0.46
+
+    def ramp(t):
+        t = max(0.0, min(0.999, t)) * (len(stops) - 1)
+        i = int(t)
+        f = t - i
+        a, b = stops[i], stops[i + 1]
+        return a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f
+
+    def over(dst, src):  # premultiplied "src over dst"; colours are (r, g, b, a) with r..b already * a
+        k = 1 - src[3]
+        return (src[0] + dst[0] * k, src[1] + dst[1] * k, src[2] + dst[2] * k, src[3] + dst[3] * k)
+
+    def ring_px(dx, dy):
+        e = sqrt((dx / RA) ** 2 + (dy / RB) ** 2)
+        a = 0.0
+        for ce, wd, st in ((1.0, 0.055, 0.95), (0.9, 0.03, 0.55), (0.8, 0.02, 0.35)):
+            a = max(a, st * max(0.0, 1 - abs(e - ce) / wd) ** 0.8)
+        if a <= 0.01:
+            return None
+        ang = atan2(dy / RB, dx / RA)
+        t = 0.5 + 0.5 * sin(ang * 1.0 + 0.6)
+        r, g, b = 109 + 120 * t, 40 + 170 * t, 217 + 37 * t
+        return (r * a, g * a, b * a, a)
+    rows = []
+    for y in range(H):
+        row = bytearray(W * 4)
+        dy = (y + 0.5 - cy) / R
+        for x in range(W):
+            dx = (x + 0.5 - cx) / R
+            d2 = dx * dx + dy * dy
+            d = sqrt(d2)
+            ga = 0.6 * exp(-(d - 1) * 6.0) if d > 0.97 else 0.6
+            px_ = (139 * ga, 92 * ga, 246 * ga, ga) if d < 2.2 else (0.0, 0.0, 0.0, 0.0)
+            rg = ring_px(dx, dy) if abs(dy) < RB * 1.1 else None
+            if rg and dy < 0:
+                px_ = over(px_, rg)
+            if d < 1.0:
+                z = sqrt(1 - d2)
+                dif = max(0.0, dx * lx + dy * ly + z * lz)
+                band = sin(dy * 16 + sin(dx * 3.5 + dy * 2.2) * 1.7) * 0.5 + sin(dy * 41 + dx * 2) * 0.18
+                r, g, b = ramp(0.08 + 0.8 * dif ** 0.85 + 0.07 * band)
+                rim = (1 - z) ** 2.6 * (1 - dif) * 0.85
+                r, g, b = r + 220 * rim, g + 70 * rim, b + 200 * rim
+                hl = exp(-((dx + 0.36) ** 2 + (dy + 0.4) ** 2) / 0.035) * 0.55
+                r, g, b = min(255, r + 255 * hl), min(255, g + 240 * hl), min(255, b + 255 * hl)
+                a = min(1.0, (1 - d) * R * 1.3)
+                px_ = over(px_, (r * a, g * a, b * a, a))
+            if rg and dy >= 0:
+                px_ = over(px_, rg)
+            al = px_[3]
+            i = x * 4
+            if al > 0.002:
+                row[i] = min(255, int(px_[0] / al))
+                row[i + 1] = min(255, int(px_[1] / al))
+                row[i + 2] = min(255, int(px_[2] / al))
+                row[i + 3] = min(255, int(al * 255))
+        rows.append(row)
+        yield None
+    write_png(path, W, H, rows)
+    yield path
+
+
+class Particles:
+    """Pooled glowing particles on one canvas: sparkle trails, click bursts, shooting-star dust and ripples.
+    Particles stay local, so each frame only repaints the small area they cover."""
+
+    def __init__(self, cv, app, bg=BG, cap=110):
+        self.cv, self.app, self.bg, self.cap = cv, app, bg, cap
+        self.pool, self.live, self.rings = [], [], []
+        self.rnd = _Rng(int(time.perf_counter() * 1000) % 99991 + 3)
+
+    def emit(self, x, y, n=8, cols=(ACCENT_H, PINK, "#ffffff", "#f5d0fe"), speed=140, life=0.7, size=2.2, grav=60,
+             spread=6.2832, ang=0.0, drag=2.0):
+        cv, rnd = self.cv, self.rnd
+        for _ in range(n):
+            if len(self.live) >= self.cap:
+                old = self.live.pop(0)
+                cv.itemconfigure(old[8], state="hidden")
+                self.pool.append(old[8])
+            iid = self.pool.pop() if self.pool else cv.create_oval(0, 0, 0, 0, outline="", tags=("fx",))
+            a = ang + (rnd() - 0.5) * spread
+            sp = speed * (0.3 + 0.7 * rnd()) * _S
+            lf = life * (0.55 + 0.45 * rnd())
+            self.live.append([x, y, math.cos(a) * sp, math.sin(a) * sp, lf, lf, size * (0.6 + 0.7 * rnd()) * _S,
+                              cols[int(rnd() * len(cols))], iid, grav * _S, drag])
+        cv.tag_raise("fx")
+        self.app.wake()
+
+    def ring(self, x, y, r1=30, col=ACCENT_H, dur=0.55, width=2):
+        cv = self.cv
+        iid = cv.create_oval(x, y, x, y, outline=col, width=px(width), tags=("fx",))
+        self.rings.append(iid)
+
+        def step(e):
+            r = px(4) + px(r1) * e
+            cv.coords(iid, x - r, y - r, x + r, y + r)
+            cv.itemconfigure(iid, outline=lerp_color(col, self.bg, e ** 1.4))
+
+        def fin():
+            cv.delete(iid)
+            if iid in self.rings:
+                self.rings.remove(iid)
+        self.app.ticker.animate(("ring", iid), dur, step, done=fin)
+
+    def frame(self, now, dt):
+        if not self.live:
+            return
+        cv, keep = self.cv, []
+        for n, p in enumerate(self.live):
+            if n and n % 6 == 0:
+                self.app.flush()  # one burst at a time: several small repaints instead of one huge one
+            p[4] -= dt
+            if p[4] <= 0:
+                cv.itemconfigure(p[8], state="hidden")
+                self.pool.append(p[8])
+                continue
+            k = max(0.0, 1 - p[10] * dt)
+            p[2] *= k
+            p[3] = p[3] * k + p[9] * dt
+            p[0] += p[2] * dt
+            p[1] += p[3] * dt
+            t = p[4] / p[5]
+            r = p[6] * (0.35 + 0.65 * t)
+            cv.coords(p[8], p[0] - r, p[1] - r, p[0] + r, p[1] + r)
+            cv.itemconfigure(p[8], fill=lerp_color(self.bg, p[7], min(1.0, t * 1.6)), state="normal")
+            keep.append(p)
+        self.live = keep
+        self.app.flush()
+
+
+class GalaxyLayer:
+    """Per-canvas sky: the shared painted backdrop (with scroll parallax), twinkling flare stars and shooting
+    stars that shed sparks. Twinkles are done one screen cell per frame so repaints stay tiny."""
+    STAR_COLS = ("#ffffff", "#e9dcff", "#f5d0fe", "#c7d2fe", "#a5f3fc")
+
+    def __init__(self, cv, app, stars=40, nebula=True, seed=1, bg=BG, strength=0.3, kind="page", fx=None):
+        # One static backdrop: the same painted image sits under the sidebar and every page, pinned to the window
+        # so they read as one continuous background. Nothing in it animates, so nothing flickers.
+        self.cv, self.app, self.bg, self.kind = cv, app, bg, "page"
+        self.fx = fx or Particles(cv, app, bg)
+        self.img = cv.create_image(0, 0, image=app.galaxy.img["page"], anchor="nw", tags=("sky", "skyimg"))
+        self.geo = None
+        cv.tag_lower("skyimg")
+        cv.bind("<Configure>", lambda e: cv.after_idle(self.pin), add="+")
+        cv.bind("<Map>", lambda e: cv.after_idle(self.pin), add="+")
+
+    def pin(self, e=None):
+        """Keep the backdrop fixed to the window: called on every scroll step, resize and frame."""
+        cv = self.cv
+        try:
+            gx = cv.winfo_rootx() - self.app.root.winfo_rootx()
+        except Exception:
+            gx = 0
+        geo = (cv.canvasy(0), cv.canvasx(0), gx)
+        if geo != self.geo:
+            self.geo = geo
+            cv.coords(self.img, geo[1] - gx, geo[0])
+
+    def frame(self, now, dt):
+        self.pin()
+        if self.fx.live:
+            self.fx.frame(now, dt)
+
+
+# ---------------------------------------------------------------------------------------------- smooth scroller
+class Scroller(ctk.CTkFrame):
+    """A page body: one canvas with the galaxy sky and every piece of content drawn on it (Comp objects), eased
+    smooth scrolling, hover / click hit-testing and staggered fly-in animations."""
+
+    def __init__(self, master, app, header=0, padx=(36, 30), sky=True, stars=120, seed=1, bg=BG):
+        super().__init__(master, fg_color=bg, corner_radius=0)
+        self.app = app
+        self.bgc = bg
+        self.cv = ctk.CTkCanvas(self, bg=bg, highlightthickness=0, bd=0, yscrollincrement=0)
+        self.cv.pack(fill="both", expand=True)
+        self.sb = ctk.CTkScrollbar(self, command=self._sb_cmd, width=12, fg_color=bg, button_color="#2a1d48",
+                                   button_hover_color=ACCENT, corner_radius=6, bg_color=bg)
+        self.sb_shown = False
+        self.items, self.hits, self.slots = [], [], []
+        self.header_h = px(header)
+        self.padl, self.padr = px(padx[0]), px(padx[1])
+        self.pos = self.target = 0.0
+        self.content_h = 1
+        self.dy = {}
+        self.on_layout = []
+        self.cv._scroll_target = self
+        self._scroll_target = self
+        self.fx = Particles(self.cv, app, bg)
+        self.sky = GalaxyLayer(self.cv, app, max(16, stars // 3), seed=seed, bg=bg, fx=self.fx) if sky else None
+        self._trail = (0, 0, 0.0)
+        self._lay_job = None
+        self._size = (0, 0)
+        self.hot, self._cur, self._mxy = None, "", None
+        self.cv.bind("<Configure>", self._cfg)
+        self.cv.bind("<Motion>", self._motion)
+        self.cv.bind("<Leave>", self._leave)
+        self.cv.bind("<Button-1>", self._click)
+
+    def _cfg(self, e):
+        if (e.width, e.height) != self._size:
+            self._size = (e.width, e.height)
+            self.relayout_soon()
+
+    # ---- content
+    def _track(self, c):
+        if c.interactive and c not in self.hits:
+            self.hits.append(c)
+
+    def add(self, comp, top=0, bottom=12, index=None):
+        it = {"k": "c", "c": comp, "top": px(top), "bottom": px(bottom)}
+        if index is None:
+            self.items.append(it)
+        else:
+            self.items.insert(index, it)
+        self._track(comp)
+        self.relayout_soon()
+        return comp
+
+    def add_grid(self, comps, cols, gap=12, top=0, bottom=12, min_h=0):
+        it = {"k": "g", "cs": list(comps), "cols": cols, "gap": px(gap), "top": px(top), "bottom": px(bottom),
+              "min_h": px(min_h)}
+        for c in comps:
+            self._track(c)
+        self.items.append(it)
+        self.relayout_soon()
+        return it
+
+    def add_text(self, text, top=10, bottom=8, font=None, fill=DIM):
+        return self.add(CLabel(self, text, font or self.app.c_section, fill), top=top, bottom=bottom)
+
+    def add_float(self, comp):
+        """Content positioned by its owner (header buttons, hero buttons) - still hit-tested here."""
+        self._track(comp)
+        return comp
+
+    def _comps(self, it):
+        return it["cs"] if it["k"] == "g" else [it["c"]]
+
+    def clear(self, keep=()):
+        for it in self.items:
+            for c in self._comps(it):
+                if c not in keep:
+                    c.destroy()
+        self.items = []
+        self.hits = [h for h in self.hits if h.alive]
+        self.hot = None
+        self.dy = {}
+        self.relayout_soon()
+
+    def remove(self, comp):
+        self.items = [it for it in self.items if comp not in self._comps(it)]
+        comp.destroy()
+        self.hits = [h for h in self.hits if h.alive]
+        if self.hot is comp:
+            self.hot = None
+        self.relayout_soon()
+
+    # ---- layout
+    def relayout_soon(self):
+        if self._lay_job is None:
+            self._lay_job = self.after_idle(self._lay_now)
+
+    def _lay_now(self):
+        self._lay_job = None
+        self.relayout()
+
+    def inner_width(self):
+        return max(px(200), self.cv.winfo_width() - self.padl - self.padr)
+
+    def relayout(self):
+        cv = self.cv
+        W, H = cv.winfo_width(), cv.winfo_height()
+        if W < 60:
+            return
+        x0, iw = self.padl, self.inner_width()
+        y = self.header_h
+        slots = []
+        for it in self.items:
+            y += it["top"]
+            if it["k"] == "c":
+                c = it["c"]
+                h = c.size(iw)
+                slots.append((c, x0, y))
+                y += h
+            else:
+                cols, gap, cs = it["cols"], it["gap"], it["cs"]
+                cw = int((iw - gap * (cols - 1)) / cols)
+                for r0 in range(0, len(cs), cols):
+                    row = cs[r0:r0 + cols]
+                    rh = max([it["min_h"]] + [c.natural(cw) for c in row])
+                    for ci, c in enumerate(row):
+                        c.size(cw, rh)
+                        slots.append((c, x0 + ci * (cw + gap), y))
+                    y += rh + (gap if r0 + cols < len(cs) else 0)
+            y += it["bottom"]
+        self.slots = slots
+        self._place_slots()
+        self.content_h = y + px(26)
+        cv.configure(scrollregion=(0, 0, W, max(self.content_h, H)))
+        for fn in self.on_layout:
+            _safe(lambda: fn(W, H))
+        self.target = min(self.target, self.max_pos())
+        self.pos = min(self.pos, self.max_pos())
+        self._apply_pos()
+
+    def _place_slots(self):
+        dy = self.dy
+        for c, x, y in self.slots:
+            c.moveto(x, y + dy.get(c, 0))
+
+    def frame(self, now, dt):
+        if self.sky:
+            self.sky.frame(now, dt)
+        elif self.fx.live:
+            self.fx.frame(now, dt)
+
+    # ---- pointer
+    def _hit_at(self, cx, cy):
+        for c in reversed(self.hits):
+            if c.alive and c.built() and c.contains(cx, cy):
+                return c
+        return None
+
+    def _motion(self, e=None):
+        if e is not None:
+            self._mxy = (e.x, e.y)
+        if not self._mxy:
+            return
+        cx, cy = self.cv.canvasx(self._mxy[0]), self.cv.canvasy(self._mxy[1])
+        if e is not None:
+            lx, ly, lt = self._trail
+            t = time.perf_counter()
+            if abs(e.x - lx) + abs(e.y - ly) > px(9) and t - lt > 0.022:
+                self._trail = (e.x, e.y, t)
+                self.fx.emit(cx, cy, n=1, cols=("#f5d0fe", ACCENT_H, "#ffffff", "#a5f3fc", PINK), speed=26,
+                             life=0.8, size=2.1, grav=-22, drag=1.0)
+        h = self._hit_at(cx, cy)
+        if h is not self.hot:
+            if self.hot is not None and self.hot.alive:
+                _safe(self.hot.leave)
+            self.hot = h
+        cur = ""
+        if h is not None:
+            try:
+                cur = h.motion(cx - h.x, cy - h.y) or ""
+            except Exception:
+                cur = ""
+        if cur != self._cur:
+            self._cur = cur
+            self.cv.configure(cursor=cur)
+
+    def _leave(self, e):
+        self._mxy = None
+        if self.hot is not None and self.hot.alive:
+            _safe(self.hot.leave)
+        self.hot = None
+        if self._cur:
+            self._cur = ""
+            self.cv.configure(cursor="")
+
+    def _click(self, e):
+        cx, cy = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
+        h = self._hit_at(cx, cy)
+        if h is not None:
+            self.fx.emit(cx, cy, n=12, speed=190, life=0.6, size=2.3, grav=170)
+            self.fx.ring(cx, cy, 26, ACCENT_H, 0.45)
+            h.click(cx - h.x, cy - h.y)
+
+    # ---- scrolling
+    def max_pos(self):
+        return max(0, self.content_h - self.cv.winfo_height())
+
+    def scroll(self, delta):
+        self.target = max(0.0, min(self.max_pos(), self.target + delta))
+        self.app.ticker.add_loop(("scroll", id(self)), self._scroll_step)
+
+    def to_top(self):
+        self.target = self.pos = 0.0
+        self._apply_pos()
+
+    def _scroll_step(self, now, dt):
+        self.app.scroll_quiet = now + 0.25  # background effects pause while the page moves
+        d = self.target - self.pos
+        if abs(d) < 0.6:
+            self.pos = self.target
+            self._apply_pos()
+            self._motion()
+            return False
+        self.pos += d * min(1.0, dt * 14)
+        self._apply_pos()
+        return True
+
+    def _apply_pos(self):
+        H = self.cv.winfo_height()
+        total = max(self.content_h, H, 1)
+        self.cv.yview_moveto(self.pos / total)
+        if self.sky:
+            self.sky.pin()  # the galaxy moves with the scroll in the same repaint - never a black gap
+        need = self.content_h > H + 2
+        if need != self.sb_shown:
+            self.sb_shown = need
+            if need:
+                self.sb.place(relx=1.0, y=4, relheight=0.985, anchor="ne", x=-3)
+            else:
+                self.sb.place_forget()
+        if need:
+            self.sb.set(self.pos / total, (self.pos + H) / total)
+
+    def _sb_cmd(self, *a):
+        H = self.cv.winfo_height()
+        total = max(self.content_h, H, 1)
+        if a and a[0] == "moveto":
+            self.target = self.pos = max(0.0, min(self.max_pos(), float(a[1]) * total))
+            self._apply_pos()
+        elif a and a[0] == "scroll":
+            step = H * 0.9 if len(a) > 2 and a[2] == "pages" else px(60)
+            self.scroll(int(a[1]) * step)
+
+    # ---- fly-in
+    def intro(self, stagger=0.03, dist=26, dur=0.55):
+        if not self.slots:
+            self.relayout()
+        H = self.cv.winfo_height()
+        vis = [c for c, x, y in self.slots if y < self.pos + H + px(30)][:24]
+        if not vis:
+            return
+        d0 = px(dist)
+        for c in vis:
+            self.dy[c] = d0
+        self._place_slots()
+        t0 = time.perf_counter()
+
+        def step(now, dt):
+            alive = False
+            for n, c in enumerate(vis):
+                p = (now - t0 - n * stagger) / dur
+                p = 0.0 if p < 0 else 1.0 if p > 1 else p
+                if p < 1:
+                    alive = True
+                self.dy[c] = d0 * (1 - ease_out(p))
+            self._place_slots()
+            if not alive:
+                self.dy = {}
+            return alive
+        self.app.ticker.add_loop(("intro", id(self)), step)
+
+
+# ---------------------------------------------------------------------------------------------- data table
+class DataTable(ctk.CTkFrame):
+    """Fast canvas-drawn table: only visible rows are drawn, eased scrolling, hover, selection, click-to-sort."""
+
+    def __init__(self, master, app, cols, height=420, on_select=None, bg=CARD, outer=BG):
+        super().__init__(master, fg_color=bg, corner_radius=16, border_width=1, border_color=BORDER, bg_color=outer,
+                         height=height)
+        self.app, self.cols, self.bgc = app, cols, bg
+        self.pack_propagate(False)
+        self.cv = ctk.CTkCanvas(self, bg=bg, highlightthickness=0, bd=0)
+        self.cv.pack(side="left", fill="both", expand=True, padx=(px(8), 0), pady=px(6))
+        self.sb = ctk.CTkScrollbar(self, command=self._sb_cmd, width=12, fg_color=bg, button_color="#2a1d48",
+                                   button_hover_color=ACCENT, bg_color=bg)
+        self.sb.pack(side="right", fill="y", padx=(2, 6), pady=10)
+        self.rows, self.sel, self.hover = [], None, None
+        self.sort_col, self.sort_rev = None, False
+        self.on_select = on_select
+        self.rh, self.hh = px(30), px(34)
+        self.pos = self.target = 0.0
+        self.cv._scroll_target = self
+        self.cv.bind("<Configure>", lambda e: self.draw())
+        self.cv.bind("<Motion>", self._motion)
+        self.cv.bind("<Leave>", lambda e: self._set_hover(None))
+        self.cv.bind("<Button-1>", self._click)
+
+    def set_rows(self, rows):
+        """rows: [{"id", "vals": [str], "sort": [any] (optional), "tag": None|dim|ok|warn|bad}]"""
+        self.rows = list(rows)
+        if self.sort_col is not None:
+            self._sort()
+        ids = {r["id"] for r in self.rows}
+        if self.sel not in ids:
+            self.sel = None
+        self.pos = min(self.pos, self._maxpos())
+        self.target = min(self.target, self._maxpos())
+        self.draw()
+
+    def selected(self):
+        return next((r for r in self.rows if r["id"] == self.sel), None)
+
+    def select(self, rid, notify=True):
+        self.sel = rid
+        self.draw()
+        if notify and self.on_select:
+            self.on_select(self.selected())
+
+    def _maxpos(self):
+        return max(0, len(self.rows) * self.rh - (self.cv.winfo_height() - self.hh))
+
+    def _widths(self, W):
+        tot = sum(c[2] for c in self.cols)
+        return [W * c[2] / tot for c in self.cols]
+
+    def draw(self):
+        cv = self.cv
+        cv.delete("all")
+        W, H = cv.winfo_width(), cv.winfo_height()
+        if W < 40:
+            return
+        ws = self._widths(W - px(10))
+        f, fb, fh = self.app.c_body, self.app.c_card, self.app.c_chip
+        cw = px(7.0)
+        y0 = self.hh - self.pos
+        first = max(0, int(self.pos // self.rh))
+        last = min(len(self.rows), first + int(H // self.rh) + 2)
+        for i in range(first, last):
+            r = self.rows[i]
+            y = y0 + i * self.rh
+            if r["id"] == self.sel:
+                round_rect(cv, px(2), y + px(2), W - px(6), y + self.rh - px(2), px(9), fill=ACCENT_DEEP,
+                           outline="#4c2a86")
+            elif i == self.hover:
+                round_rect(cv, px(2), y + px(2), W - px(6), y + self.rh - px(2), px(9), fill=CARD_H, outline="")
+            col = {"dim": DIM, "ok": OK, "warn": WARN, "bad": BAD}.get(r.get("tag"), TEXT)
+            x = px(12)
+            for c, (wd, v) in enumerate(zip(ws, r["vals"])):
+                s = str(v)
+                mx = max(3, int((wd - px(14)) / cw))
+                if len(s) > mx:
+                    s = s[:mx - 1] + "…"
+                cv.create_text(x, y + self.rh / 2, text=s, anchor="w", font=fb if c == 0 else f,
+                               fill=col if c == 0 or r.get("tag") in ("dim",) else (MUTED if col == TEXT else col))
+                x += wd
+        # header on top
+        cv.create_rectangle(0, 0, W, self.hh, fill=self.bgc, outline="")
+        cv.create_line(px(8), self.hh - 1, W - px(8), self.hh - 1, fill=BORDER)
+        x = px(12)
+        for c, wd in zip(self.cols, ws):
+            arrow = ""
+            if self.sort_col == c[0]:
+                arrow = "  ▾" if self.sort_rev else "  ▴"
+            cv.create_text(x, self.hh / 2, text=c[1].upper() + arrow, anchor="w", font=fh,
+                           fill=ACCENT_H if self.sort_col == c[0] else DIM)
+            x += wd
+        if not self.rows:
+            cv.create_text(W / 2, self.hh + px(40), text=getattr(self, "empty_text", "Nothing to show."),
+                           font=f, fill=DIM)
+        total = max(1, len(self.rows) * self.rh)
+        vis = max(1, H - self.hh)
+        self.sb.set(self.pos / total if total > vis else 0, (self.pos + vis) / total if total > vis else 1)
+
+    def _row_at(self, y):
+        if y < self.hh:
+            return None
+        i = int((y - self.hh + self.pos) // self.rh)
+        return i if 0 <= i < len(self.rows) else None
+
+    def _motion(self, e):
+        self._set_hover(self._row_at(e.y))
+
+    def _set_hover(self, i):
+        if i != self.hover:
+            self.hover = i
+            self.draw()
+
+    def _click(self, e):
+        if e.y < self.hh:
+            ws = self._widths(self.cv.winfo_width() - px(10))
+            x = px(12)
+            for c, wd in zip(self.cols, ws):
+                if x - px(6) <= e.x < x + wd:
+                    if self.sort_col == c[0]:
+                        self.sort_rev = not self.sort_rev
+                    else:
+                        self.sort_col, self.sort_rev = c[0], c[0] not in ("name", "display", "label", "when")
+                    self._sort()
+                    self.draw()
+                    return
+                x += wd
+            return
+        i = self._row_at(e.y)
+        if i is not None:
+            self.select(self.rows[i]["id"])
+
+    def _sort(self):
+        ci = next((n for n, c in enumerate(self.cols) if c[0] == self.sort_col), None)
+        if ci is None:
+            return
+
+        def key(r):
+            v = (r.get("sort") or r["vals"])[ci]
+            return (0, v) if isinstance(v, (int, float)) else (1, str(v).lower())
+        self.rows.sort(key=key, reverse=self.sort_rev)
+
+    def scroll(self, delta):
+        self.target = max(0.0, min(self._maxpos(), self.target + delta * 0.8))
+        self.app.ticker.add_loop(("tscroll", id(self)), self._step)
+
+    def _step(self, now, dt):
+        self.app.scroll_quiet = now + 0.25
+        d = self.target - self.pos
+        if abs(d) < 0.6:
+            self.pos = self.target
+            self.draw()
+            return False
+        self.pos += d * min(1.0, dt * 16)
+        self.draw()
+        return True
+
+    def _sb_cmd(self, *a):
+        total = max(1, len(self.rows) * self.rh)
+        if a and a[0] == "moveto":
+            self.target = self.pos = max(0.0, min(self._maxpos(), float(a[1]) * total))
+            self.draw()
+        elif a and a[0] == "scroll":
+            self.scroll(int(a[1]) * (self.cv.winfo_height() if len(a) > 2 and a[2] == "pages" else px(60)))
+
+
+# ---------------------------------------------------------------------------------------------- small widgets
+BTN_STYLES = {  # fg, hover, text, border
+    "primary": (VIOLET, "#a463ff", "#ffffff", None),
+    "ghost": ("#1a1130", "#2b1a4f", TEXT, "#34245c"),
+    "danger": ("#3a1226", "#5a1a32", "#ffd1dc", "#6d1d3c"),
+    "pink": ("#be185d", "#db2777", "#ffffff", None),
+}
+
+
+def button(parent, text, cmd, kind="ghost", bg=BG, height=36, width=0, font=None):
+    fg, hv, tc, bd = BTN_STYLES[kind]
+    return ctk.CTkButton(parent, text=f"  {text}  ", command=cmd, height=height, width=width or 20,
+                         corner_radius=height // 2, fg_color=fg, hover_color=hv, text_color=tc,
+                         text_color_disabled="#6f6390", border_width=1 if bd else 0, border_color=bd or fg,
+                         bg_color=bg, font=font or APP.f_btn)
+
+
+def chip(parent, kind, bg=CARD):
+    b, f, t = CHIPS[kind]
+    return ctk.CTkLabel(parent, text=f" {t} ", fg_color=b, text_color=f, font=APP.f_chip, corner_radius=7,
+                        height=20, bg_color=bg)
+
+
+def label(parent, text, font=None, color=TEXT, bg="transparent", wrap=0, anchor="w", justify="left", height=0):
+    kw = {"wraplength": wrap} if wrap else {}
+    return ctk.CTkLabel(parent, text=text, font=font or APP.f_body, text_color=color, fg_color=bg, anchor=anchor,
+                        justify=justify, height=height or 1, **kw)
+
+
+def card_frame(parent, bg=BG, color=CARD, radius=16):
+    return ctk.CTkFrame(parent, fg_color=color, corner_radius=radius, border_width=1, border_color=BORDER,
+                        bg_color=bg)
+
+
+def switch(parent, app, value=False, command=None, text="", bg=CARD):
+    sw = ctk.CTkSwitch(parent, text=text, command=command, switch_width=44, switch_height=22, width=46,
+                       progress_color=ACCENT, fg_color=TRACK_OFF, button_color="#efe7ff",
+                       button_hover_color="#ffffff", text_color=TEXT, font=app.f_body, bg_color=bg)
+    if value:
+        sw.select()
+    return sw
+
+
+def bind_tree(w, seq, fn, skip=()):
+    """Bind on a widget and everything inside it (customtkinter widgets are built from several tk widgets)."""
+    if isinstance(w, skip):
+        return
+    try:
+        w.bind(seq, fn, add="+")
+    except Exception:
+        pass
+    for c in w.winfo_children():
+        bind_tree(c, seq, fn, skip)
+
+
+def pointer_inside(w):
+    try:
+        x, y = w.winfo_pointerxy()
+        rx, ry = w.winfo_rootx(), w.winfo_rooty()
+        return rx <= x < rx + w.winfo_width() and ry <= y < ry + w.winfo_height()
+    except Exception:
+        return False
+
+
+class Hover:
+    """Glowing border on hover, eased. card._border_base is the resting colour (changes when selected)."""
+
+    def __init__(self, card, app, glow=BORDER_H, on_change=None):
+        self.card, self.app, self.glow, self.v, self.inside = card, app, glow, 0.0, False
+        self.on_change = on_change
+        if not hasattr(card, "_border_base"):
+            card._border_base = BORDER
+        bind_tree(card, "<Enter>", self._enter)
+        bind_tree(card, "<Leave>", lambda e: card.after(30, self._check))
+
+    def _enter(self, e=None):
+        if not self.inside:
+            self.inside = True
+            self._go(1.0)
+
+    def _check(self):
+        if self.inside and not pointer_inside(self.card):
+            self.inside = False
+            self._go(0.0)
+
+    def _go(self, target):
+        start = self.v
+
+        def step(e):
+            self.v = start + (target - start) * e
+            self.paint()
+        self.app.ticker.animate(("hover", id(self)), 0.18, step)
+
+    def paint(self):
+        _safe(lambda: self.card.configure(border_color=lerp_color(self.card._border_base, self.glow, self.v)))
+        if self.on_change:
+            _safe(lambda: self.on_change(self.v))
+
+
+def rich_text(parent, app, height=300, bg=BG, color=INSET):
+    tb = ctk.CTkTextbox(parent, height=height, fg_color=color, border_width=1, border_color=BORDER, corner_radius=14,
+                        bg_color=bg, text_color=TEXT, font=app.f_body, wrap="word", scrollbar_button_color="#2a1d48",
+                        scrollbar_button_hover_color=ACCENT, border_spacing=10)
+    t = tb._textbox
+    for tag, kw in (("h", dict(font=app.c_h2, foreground=TEXT, spacing1=px(6), spacing3=px(4))),
+                    ("sec", dict(font=app.c_chip, foreground=ACCENT_H, spacing1=px(14), spacing3=px(4))),
+                    ("k", dict(foreground=MUTED)), ("v", dict(foreground=TEXT)), ("dim", dict(foreground=DIM)),
+                    ("ok", dict(foreground=OK)), ("warn", dict(foreground=WARN)), ("bad", dict(foreground=BAD)),
+                    ("info", dict(foreground=ACCENT_H)), ("mono", dict(font=app.c_mono, foreground=MUTED)),
+                    ("b", dict(font=app.c_card, foreground=TEXT)), ("time", dict(foreground=DIM))):
+        t.tag_configure(tag, **kw)
+    tb.configure(state="disabled")
+    return tb
+
+
+def text_put(tb, parts):
+    tb.configure(state="normal")
+    tb._textbox.delete("1.0", "end")
+    for txt, tag in parts:
+        tb._textbox.insert("end", txt, tag)
+    tb.configure(state="disabled")
+
+
+def ask(app, title, text, ok="Yes", danger=False):
+    """Galaxy-styled modal yes/no dialog."""
+    top = ctk.CTkToplevel(app.root, fg_color=CARD)
+    top.withdraw()
+    top.title(APP_NAME)
+    top.transient(app.root)
+    top.resizable(False, False)
+    res = {"v": False}
+    body = ctk.CTkFrame(top, fg_color=CARD, corner_radius=0)
+    body.pack(fill="both", expand=True, padx=26, pady=(22, 18))
+    label(body, title, app.f_h2).pack(fill="x")
+    label(body, text, app.f_body, MUTED, wrap=440).pack(fill="x", pady=(8, 18))
+    bar = ctk.CTkFrame(body, fg_color="transparent")
+    bar.pack(fill="x")
+
+    def close(v):
+        res["v"] = v
+        _safe(top.grab_release)
+        top.destroy()
+    button(bar, ok, lambda: close(True), "danger" if danger else "primary", bg=CARD).pack(side="right")
+    button(bar, "Cancel", lambda: close(False), "ghost", bg=CARD).pack(side="right", padx=(0, 8))
+    top.protocol("WM_DELETE_WINDOW", lambda: close(False))
+    top.bind("<Escape>", lambda e: close(False))
+    top.update_idletasks()
+    w, h = top.winfo_reqwidth(), top.winfo_reqheight()
+    x = app.root.winfo_rootx() + (app.root.winfo_width() - w) // 2
+    y = app.root.winfo_rooty() + (app.root.winfo_height() - h) // 2
+    top.geometry(f"+{max(0, x)}+{max(0, y)}")
+    top.deiconify()
+    dark_titlebar(top, CARD)
+    set_window_icon(top)
+    _safe(lambda: top.attributes("-alpha", 0.0))
+    app.ticker.animate(("dlg", id(top)), 0.22, lambda e: _safe(lambda: top.attributes("-alpha", e)))
+    top.after(60, lambda: _safe(top.grab_set))
+    top.wait_window()
+    return res["v"]
 
 
 # ============================================================================
@@ -4701,125 +4639,1894 @@ def bench_rows(r):
     return rows
 
 
-# ============================================================================
-#  UI additions: details dialog, search, profiles, system tools
-# ============================================================================
-def setup_ttk(app):
-    st = ttk.Style(app.root)
-    try:
-        st.theme_use("clam")
-    except tk.TclError:
+PROTECTED_PROCS = {"system", "idle", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe",
+                   "services.exe", "lsass.exe", "lsaiso.exe", "svchost.exe", "dwm.exe", "fontdrvhost.exe",
+                   "memory compression", "secure system", "msmpeng.exe", "securityhealthservice.exe", "nissrv.exe",
+                   "easyanticheat.exe", "easyanticheat_eos.exe", "beservice.exe", "vgc.exe", "audiodg.exe",
+                   "sihost.exe", "ctfmon.exe", "explorer.exe", "spoolsv.exe", "wudfhost.exe", "conhost.exe"}
+
+
+def make_svc_tweak(tid):
+    parts = tid.split("|")
+    if len(parts) != 3 or parts[2] not in ("3", "4") or not re.fullmatch(r"[\w.\- ]{1,80}", parts[1]):
+        return None
+    name, target = parts[1], int(parts[2])
+    if svc_protected(name):
+        return None
+    return dict(id=tid, cat="services", title=f"Service {name} → {SVC_START_TXT[target]}",
+                desc=f"Sets the startup type of the '{name}' service to {SVC_START_TXT[target]} and stops it.",
+                ops=[SVC(name, target)], tags=(), level="advanced", reboot=False, rec=False, warn=None,
+                oneshot=False)
+
+
+PROFILE_ICONS = {"balanced": "", "gaming": "", "competitive": "", "productivity": "",
+             "saver": "", "custom": ""}
+
+
+# ---------------------------------------------------------------------------------------------- canvas toolkit
+# Page content is drawn straight onto each page's one canvas (no child windows): scrolling, hover and fly-in
+# animations only move canvas items, which Tk double-buffers - no tearing, no ghost text, no lag.
+BTN_C = {  # fill, hover fill, text, outline
+    "primary": (VIOLET, "#a463ff", "#ffffff", "#b98aff"),
+    "ghost": ("#1a1130", "#2b1a4f", TEXT, "#34245c"),
+    "danger": ("#3a1226", "#5a1a32", "#ffd1dc", "#6d1d3c"),
+    "pink": ("#be185d", "#db2777", "#ffffff", "#f472b6"),
+}
+
+
+class Comp:
+    interactive = False
+
+    def __init__(self, sc):
+        self.sc, self.cv, self.app = sc, sc.cv, sc.app
+        self.tag = "c%x" % id(self)
+        self._lk = None
+        self.nat = {}
+        self.x = self.y = 0
+        self.w = self.hh = self.cw = 0
+        self.alive = True
+        self.hv = 0.0
+
+    # ---- layout
+    def size(self, w, minh=0):
+        if self._lk != (w, minh) and self.alive:
+            ox, oy = self.x, self.y
+            self.cv.delete(self.tag)
+            self.x = self.y = 0
+            self._lk, self.w = (w, minh), w
+            nat = self.build(w, minh)
+            self.nat[w] = nat
+            self.hh = max(nat, minh)
+            if not self.cw:
+                self.cw = w
+            self.moveto(ox, oy)
+        return self.hh
+
+    def natural(self, w):
+        if w not in self.nat:
+            self.size(w)
+        return self.nat[w]
+
+    def redraw(self):
+        if not self.alive or self._lk is None:
+            return
+        w, m = self._lk
+        oh, ocw = self.hh, self.cw
+        self._lk, self.nat = None, {}
+        self.size(w, m)
+        if (self.hh, self.cw) != (oh, ocw):
+            self.sc.relayout_soon()
+
+    def built(self):
+        return self._lk is not None and self.alive
+
+    def moveto(self, x, y):
+        dx, dy = x - self.x, y - self.y
+        if dx or dy:
+            self.cv.move(self.tag, dx, dy)
+            self.x, self.y = x, y
+
+    def contains(self, cx, cy):
+        return self.x <= cx < self.x + (self.cw or self.w) and self.y <= cy < self.y + self.hh
+
+    def destroy(self):
+        self.alive = False
+        self.cv.delete(self.tag)
+
+    def build(self, w, minh):
+        return 0
+
+    # ---- hit api (local coordinates)
+    def motion(self, lx, ly):
+        return ""
+
+    def leave(self):
         pass
-    st.configure("Dark.Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=px(24),
-                 borderwidth=0, font=app.f_body)
-    st.configure("Dark.Treeview.Heading", background=SIDEBAR, foreground=MUTED, font=app.f_small, relief="flat",
-                 borderwidth=0)
-    st.map("Dark.Treeview", background=[("selected", ACCENT_DEEP)], foreground=[("selected", TEXT)])
-    st.map("Dark.Treeview.Heading", background=[("active", NAV_HOVER)])
-    st.configure("Dark.Vertical.TScrollbar", background=CARD_H, troughcolor=CARD, bordercolor=CARD, arrowcolor=MUTED,
-                 lightcolor=CARD_H, darkcolor=CARD_H)
+
+    def click(self, lx, ly):
+        pass
+
+    # ---- drawing helpers (local coordinates)
+    def T(self, x, y, text, font, fill, anchor="nw", width=0, **kw):
+        if width:
+            kw["width"] = max(10, width)
+        return self.cv.create_text(self.x + x, self.y + y, text=text, font=font, fill=fill, anchor=anchor,
+                                   tags=(self.tag,), **kw)
+
+    def R(self, x1, y1, x2, y2, r, fill, outline="", width=1, **kw):
+        return self.cv.create_polygon(rr_points(self.x + x1, self.y + y1, self.x + x2, self.y + y2, r), fill=fill,
+                                      outline=outline, width=width, tags=(self.tag,), **kw)
+
+    def O(self, x1, y1, x2, y2, fill, outline="", **kw):
+        return self.cv.create_oval(self.x + x1, self.y + y1, self.x + x2, self.y + y2, fill=fill, outline=outline,
+                                   tags=(self.tag,), **kw)
+
+    def Rect(self, x1, y1, x2, y2, fill, outline="", **kw):
+        return self.cv.create_rectangle(self.x + x1, self.y + y1, self.x + x2, self.y + y2, fill=fill,
+                                        outline=outline, tags=(self.tag,), **kw)
+
+    def L(self, *pts, **kw):
+        return self.cv.create_line(*[p + (self.x if k % 2 == 0 else self.y) for k, p in enumerate(pts)],
+                                   tags=(self.tag,), **kw)
+
+    def bb(self, i):
+        b = self.cv.bbox(i)
+        return (b[0] - self.x, b[1] - self.y, b[2] - self.x, b[3] - self.y) if b else (0, 0, 0, 0)
+
+    def co(self, i, *pts):
+        self.cv.coords(i, *[p + (self.x if k % 2 == 0 else self.y) for k, p in enumerate(pts)])
+
+    def rr(self, i, x1, y1, x2, y2, r):
+        self.co(i, *rr_points(x1, y1, x2, y2, r))
+
+    def ic(self, i, **kw):
+        self.cv.itemconfigure(i, **kw)
+
+    def hover_to(self, target, paint, key="hv", dur=0.18):
+        start = getattr(self, key)
+
+        def step(e):
+            setattr(self, key, start + (target - start) * e)
+            if self.built():
+                paint()
+        self.app.ticker.animate((key, id(self)), dur, step)
+
+    def shine(self):
+        """A streak of light sweeps along the card's top edge."""
+        if not self.built():
+            return
+        w, L = self.cw or self.w, px(90)
+        sid = self.L(0, 0, 0, 0, fill=BORDER, width=px(2), capstyle="round")
+
+        def step(e):
+            if self.built():
+                x = px(14) + (w - px(28) - L) * e
+                self.co(sid, x, 0.5, x + L, 0.5)
+                self.ic(sid, fill=lerp_color(BORDER, "#f3e8ff", math.sin(math.pi * e)))
+        self.app.ticker.animate(("shine", id(self)), 0.65, step, ease=ease_in_out, done=lambda: self.cv.delete(sid))
+
+    def chip_at(self, kind, x, cy, lim=1e9, state="normal"):
+        b, f, t = CHIPS[kind]
+        tid = self.T(x + px(8), cy, t, self.app.c_chip, f, anchor="w")
+        tb = self.bb(tid)
+        cw = tb[2] - tb[0] + px(16)
+        if x + cw > lim:
+            self.cv.delete(tid)
+            return x, None
+        r = self.R(x, cy - px(9), x + cw, cy + px(9), px(7), fill=b)
+        self.cv.tag_raise(tid, r)
+        if state != "normal":
+            self.ic(r, state=state)
+            self.ic(tid, state=state)
+        return x + cw + px(5), (r, tid)
 
 
-def make_tree(parent, app, cols, widths, height=12):
-    """Dark ttk.Treeview with a scrollbar and click-to-sort headers. cols: [(id, title)]."""
-    wrap = tk.Frame(parent, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
-    tv = ttk.Treeview(wrap, columns=[c for c, _ in cols], show="headings", style="Dark.Treeview", height=height,
-                      selectmode="browse")
-    sb = ttk.Scrollbar(wrap, orient="vertical", command=tv.yview, style="Dark.Vertical.TScrollbar")
-    tv.configure(yscrollcommand=sb.set)
-    sb.pack(side="right", fill="y")
-    tv.pack(side="left", fill="both", expand=True)
-    tv._sort = {}
-    for (cid, title), w in zip(cols, widths):
-        tv.heading(cid, text=title, anchor="w", command=lambda c=cid: tree_sort(tv, c))
-        tv.column(cid, width=px(w), anchor="w", stretch=True)
-    tv.tag_configure("dim", foreground=DIM)
-    tv.tag_configure("warn", foreground=WARN)
-    tv.tag_configure("bad", foreground=BAD)
-    tv.tag_configure("ok", foreground=OK)
-    return wrap, tv
+class Pill:
+    """A rounded button drawn by its owning Comp."""
+
+    def __init__(self, text, cmd, kind="ghost", h=36, enabled=True):
+        self.text, self.cmd, self.kind, self.h, self.enabled = text, cmd, kind, h, enabled
+        self.v = 0.0
+        self.box, self.ids, self.comp = (0, 0, 0, 0), None, None
+
+    def draw(self, comp, x, y):
+        f, hv, tc, bd = BTN_C[self.kind]
+        H = px(self.h)
+        t = comp.T(0, 0, self.text, comp.app.c_btn, tc if self.enabled else "#6f6390", anchor="w")
+        tb = comp.bb(t)
+        W = tb[2] - tb[0] + px(38)
+        r = comp.R(x, y, x + W, y + H, H / 2, fill=f if self.enabled else "#140d24",
+                   outline=bd if self.enabled else "#231938")
+        comp.cv.tag_raise(t, r)
+        comp.co(t, x + px(19), y + H / 2)
+        self.ids, self.box, self.comp, self.v = (r, t), (x, y, x + W, y + H), comp, 0.0
+        return W
+
+    def hit(self, lx, ly):
+        x1, y1, x2, y2 = self.box
+        return x1 <= lx < x2 and y1 <= ly < y2
+
+    def paint(self, base=None):
+        if self.ids and self.comp and self.comp.built() and self.enabled:
+            f, hv, tc, bd = BTN_C[self.kind]
+            self.comp.ic(self.ids[0], fill=lerp_color(base or f, hv, self.v))
+
+    def hover(self, on):
+        if not self.enabled or not self.ids:
+            return
+        start, target = self.v, 1.0 if on else 0.0
+
+        def step(e):
+            self.v = start + (target - start) * e
+            self.paint()
+        self.comp.app.ticker.animate(("pill", id(self)), 0.16, step)
 
 
-def tree_sort(tv, col):
-    rev = not tv._sort.get(col, False)
-    tv._sort = {col: rev}
+class PillHost(Comp):
+    interactive = True
 
-    def key(iid):
-        v = tv.set(iid, col)
-        num = re.sub(r"[^\d.\-]", "", v.split(" ")[0].replace(",", ""))
+    def __init__(self, sc):
+        super().__init__(sc)
+        self.pills = []
+        self._hp = None
+
+    def pill_at(self, lx, ly):
+        return next((p for p in self.pills if p.ids and p.hit(lx, ly)), None)
+
+    def pill_motion(self, lx, ly):
+        p = self.pill_at(lx, ly)
+        if p is not self._hp:
+            if self._hp:
+                self._hp.hover(False)
+            self._hp = p
+            if p:
+                p.hover(True)
+        return p
+
+    def motion(self, lx, ly):
+        p = self.pill_motion(lx, ly)
+        return "hand2" if p and p.enabled else ""
+
+    def leave(self):
+        if self._hp:
+            self._hp.hover(False)
+            self._hp = None
+
+    def click(self, lx, ly):
+        p = self.pill_at(lx, ly)
+        if p and p.enabled and p.cmd:
+            p.cmd()
+
+
+class CButtons(PillHost):
+    def __init__(self, sc, pills, gap=8):
+        super().__init__(sc)
+        self.pills, self.gap = list(pills), gap
+
+    def build(self, w, minh):
+        self._hp = None
+        x = 0
+        for p in self.pills:
+            x += p.draw(self, x, 0) + px(self.gap)
+        self.cw = max(1, x - px(self.gap))
+        return max([px(p.h) for p in self.pills] + [1])
+
+    def set(self, i, text=None, enabled=None, kind=None):
+        p = self.pills[i]
+        changed = False
+        for attr, v in (("text", text), ("enabled", enabled), ("kind", kind)):
+            if v is not None and getattr(p, attr) != v:
+                setattr(p, attr, v)
+                changed = True
+        if changed:
+            self.redraw()
+
+
+class CLabel(Comp):
+    def __init__(self, sc, text, font, fill=MUTED, wrap=True, anchor="nw"):
+        super().__init__(sc)
+        self.text, self.font, self.fill, self.wrap = text, font, fill, wrap
+
+    def build(self, w, minh):
+        self.tid = self.T(0, 0, self.text, self.font, self.fill, width=w if self.wrap else 0)
+        b = self.bb(self.tid)
+        self.cw = max(1, b[2])
+        return max(1, b[3])
+
+    def set(self, text=None, fill=None):
+        if fill is not None:
+            self.fill = fill
+        if text is not None and text != self.text:
+            self.text = text
+            self.redraw()
+        elif self.built():
+            self.ic(self.tid, fill=self.fill)
+
+
+class CNote(PillHost):
+    def __init__(self, sc, text, fill="#1c0f38", outline="#4c2a86", color=TEXT, pills=(), font=None):
+        super().__init__(sc)
+        self.text, self.fill, self.outline, self.color, self.font = text, fill, outline, color, font
+        self.pills = list(pills)
+
+    def build(self, w, minh):
+        self._hp = None
+        bg = self.R(0, 0, w, 10, px(14), fill=self.fill, outline=self.outline)
+        pw = sum(px(40) + len(p.text) * px(7) for p in self.pills)
+        t = self.T(px(18), px(14), self.text, self.font or self.app.c_body, self.color, width=w - px(36) - pw)
+        H = max(self.bb(t)[3] + px(14), px(46) if not self.pills else px(60))
+        self.rr(bg, 0, 0, w, H, px(14))
+        x = w - px(14)
+        for p in reversed(self.pills):
+            ph = px(p.h)
+            pw_ = p.draw(self, 0, (H - ph) / 2)
+            x -= pw_
+            self.cv.move(p.ids[0], x, 0)
+            self.cv.move(p.ids[1], x, 0)
+            p.box = (x, p.box[1], x + pw_, p.box[3])
+            x -= px(8)
+        self.co(t, px(18), (H - (self.bb(t)[3] - self.bb(t)[1])) / 2)
+        return H
+
+
+class Toggle:
+    """A switch drawn by its owning Comp; the knob springs across with a little overshoot."""
+    W, H = 46, 24
+
+    def __init__(self, value=False, on_paint=None):
+        self.on, self.v = bool(value), 1.0 if value else 0.0
+        self.disabled = False
+        self.comp, self.on_paint = None, on_paint
+
+    def draw(self, comp, x, y):
+        W, H = px(self.W), px(self.H)
+        self.comp, self.x, self.y = comp, x, y
+        self.track = comp.R(x, y, x + W, y + H, H / 2, fill=TRACK_OFF)
+        self.glow = comp.O(0, 0, 0, 0, fill=ACCENT, state="hidden")
+        self.knob = comp.O(0, 0, 0, 0, fill="#efe7ff")
+        self.box = (x - px(6), y - px(6), x + W + px(6), y + H + px(6))
+        self.paint()
+
+    def hit(self, lx, ly):
+        x1, y1, x2, y2 = self.box
+        return x1 <= lx < x2 and y1 <= ly < y2
+
+    def paint(self):
+        c = self.comp
+        if c is None or not c.built():
+            return
+        W, H = px(self.W), px(self.H)
+        m = px(3)
+        d = H - 2 * m
+        v = self.v
+        kx = self.x + m + (W - 2 * m - d) * v
+        c.co(self.knob, kx, self.y + m, kx + d, self.y + m + d)
+        vc = max(0.0, min(1.0, v))
+        if self.disabled:
+            c.ic(self.track, fill="#1a1428")
+            c.ic(self.knob, fill="#4a4060")
+        else:
+            c.ic(self.track, fill=lerp_color(TRACK_OFF, ACCENT, vc))
+            c.ic(self.knob, fill=lerp_color("#d9ccf5", "#ffffff", vc))
+        if self.on_paint:
+            self.on_paint()
+
+    def set(self, on, animate=True):
+        on = bool(on)
+        self.on = on
+        start, target = self.v, 1.0 if on else 0.0
+        if not animate or self.comp is None or not self.comp.built():
+            self.v = target
+            self.paint()
+            return
+
+        def step(e):
+            self.v = start + (target - start) * e
+            self.paint()
+        self.comp.app.ticker.animate(("tg", id(self)), 0.34, step, ease=ease_out_back)
+
+
+class ToggleCard(Comp):
+    """Card with title, chips, description, notes and a switch - tweaks and live boosts."""
+    interactive = True
+
+    def __init__(self, sc, title, desc, chips=(), notes=(), value=False, disabled=False, details=None, info="",
+                 on_toggle=None):
+        super().__init__(sc)
+        self.title, self.desc, self.chips, self.notes = title, desc, list(chips), list(notes)
+        self.disabled, self.details, self.on_toggle = disabled, details, on_toggle
+        self.info, self.info_col = info, ACCENT_H
+        self.applied_on = False
+        self.tg = Toggle(value, self.paint)
+        self.tg.disabled = disabled
+        self._det_hot = False
+
+    def build(self, w, minh):
+        a = self.app
+        L, RR = px(32), px(96)
+        self.bg = self.R(0, 0, w, px(40), px(16), fill=CARD, outline=BORDER)
+        self.strip = self.L(px(15), px(18), px(15), px(30), width=px(4), fill=CARD, capstyle="round")
+        t = self.T(L, px(15), self.title, a.c_card, TEXT if not self.disabled else MUTED)
+        tb = self.bb(t)
+        cy = (tb[1] + tb[3]) / 2
+        lim = w - RR - px(96)
+        x = tb[2] + px(10)
+        for k in self.chips:
+            x, _ = self.chip_at(k, x, cy, lim)
+        x, self.app_chip = self.chip_at("applied", x, cy, lim, "normal" if self.applied_on else "hidden")
+        self.det = self.det_box = None
+        ix = w - RR
+        if self.details:
+            self.det = self.T(w - RR, px(15), "Details ›", a.c_small, ACCENT_H, anchor="ne")
+            self.det_box = self.bb(self.det)
+            ix = self.det_box[0] - px(14)
+        self.info_id = self.T(ix, px(15), self.info, a.c_small, self.info_col, anchor="ne")
+        y = tb[3] + px(3)
+        d = self.T(L, y, self.desc, a.c_body, MUTED, width=w - L - RR)
+        y = self.bb(d)[3]
+        for text, col in self.notes:
+            n = self.T(L, y + px(5), text, a.c_small, col, width=w - L - RR)
+            y = self.bb(n)[3]
+        nat = max(y + px(15), px(66))
+        H = max(nat, minh)
+        self.rr(self.bg, 0, 0, w, H, px(16))
+        self.co(self.strip, px(15), px(18), px(15), H - px(18))
+        self.tg.draw(self, w - px(70), H / 2 - px(12))
+        return nat
+
+    def paint(self):
+        if not self.built():
+            return
+        sel = max(0.0, min(1.0, self.tg.v))
+        base = lerp_color(BORDER, "#5b34a8", sel)
+        self.ic(self.bg, outline=lerp_color(base, BORDER_H, self.hv), fill=lerp_color(CARD, CARD_H, self.hv * 0.7))
+        self.ic(self.strip, fill=lerp_color(lerp_color(CARD, CARD_H, self.hv * 0.7), ACCENT, sel))
+
+    def set_info(self, text, color=ACCENT_H):
+        self.info, self.info_col = text, color
+        if self.built():
+            self.ic(self.info_id, text=text, fill=color)
+
+    def motion(self, lx, ly):
+        if self.hv < 1 and not getattr(self, "_in", False):
+            self._in = True
+            self.hover_to(1.0, self.paint)
+            self.shine()
+        hot = bool(self.det_box) and self.det_box[0] - px(4) <= lx <= self.det_box[2] + px(4) and \
+            self.det_box[1] - px(4) <= ly <= self.det_box[3] + px(4)
+        if hot != self._det_hot:
+            self._det_hot = hot
+            self.ic(self.det, fill=PINK if hot else ACCENT_H)
+        return "hand2" if hot or not self.disabled else ""
+
+    def leave(self):
+        self._in = False
+        self.hover_to(0.0, self.paint)
+        if self._det_hot and self.det:
+            self._det_hot = False
+            self.ic(self.det, fill=ACCENT_H)
+
+    def click(self, lx, ly):
+        if self._det_hot and self.details:
+            self.details()
+        elif not self.disabled and self.on_toggle:
+            kx, ky = self.x + self.tg.x + px(23), self.y + self.tg.y + px(12)
+            self.sc.fx.ring(kx, ky, 40, PINK if not self.tg.on else MUTED, 0.6, 3)
+            if not self.tg.on:
+                self.sc.fx.emit(kx, ky, n=14, speed=220, life=0.7, size=2.4, grav=90)
+            self.on_toggle(not self.tg.on)
+
+
+class TweakCard(ToggleCard):
+    def __init__(self, sc, tw, disabled=False, extra_chip=None):
+        app = sc.app
+        ok_c, reason, soft = compat(tw)
+        if not ok_c:
+            disabled, extra_chip = True, extra_chip or "na"
+        kinds = (["rec"] if tw.get("rec") else []) + [tw.get("level") or "safe"]
+        kinds += [k for k in tw.get("tags", ()) if k in CHIPS and k not in ("common", "uncommon")]
+        if tw.get("oneshot"):
+            kinds.append("oneshot")
+        if tw.get("reboot") and not tw.get("oneshot"):
+            kinds.append("reboot")
+        if extra_chip:
+            kinds.append(extra_chip)
+        notes = []
+        if tw.get("level") == "experimental" and tw.get("note"):
+            notes.append(("ⓘ  " + tw["note"], EXP))
+        warn = ([f"Not supported on this PC: {reason}"] if not ok_c else []) + list(soft) + \
+            ([tw["warn"]] if tw.get("warn") else [])
+        if warn:
+            notes.append(("\n".join("⚠  " + x for x in warn), BAD if not ok_c else WARN))
+        super().__init__(sc, tw["title"], tw["desc"], kinds, notes, tw["id"] in app.selected, disabled,
+                         details=lambda: show_details(app, tw), on_toggle=self._toggle)
+        self.tw = tw
+        self.applied_on = tw["id"] in app.applied and not tw.get("oneshot")
+
+    def _toggle(self, v):
+        self.app.set_selected(self.tw["id"], v, source=self)
+
+    def set_value(self, v, animate=True):
+        if bool(v) != self.tg.on:
+            self.tg.set(v, animate)
+
+    def set_applied(self, on):
+        if self.tw.get("oneshot") or on == self.applied_on:
+            return
+        self.applied_on = on
+        if self.built() and self.app_chip:
+            for i in self.app_chip:
+                self.ic(i, state="normal" if on else "hidden")
+        elif self.built():
+            self.redraw()
+
+    def refresh_compat(self):
+        if self.disabled or compat(self.tw)[0]:
+            return
+        self.disabled = self.tg.disabled = True
+        if self.tw["id"] in self.app.selected:
+            self.app.set_selected(self.tw["id"], False)
+        self.redraw()
+
+
+class CRow(PillHost):
+    """Card with a title, optional chips, a few text lines and buttons on the right (Restore, Repair)."""
+
+    def __init__(self, sc, title, lines=(), pills=(), chips=(), icon=None):
+        super().__init__(sc)
+        self.title, self.lines, self.chips, self.icon = title, list(lines), list(chips), icon
+        self.pills = list(pills)
+
+    def build(self, w, minh):
+        self._hp = None
+        a = self.app
+        self.bg = self.R(0, 0, w, 10, px(16), fill=CARD, outline=BORDER)
+        pw = 0
+        for p in self.pills:
+            pw += p.draw(self, 0, 0) + px(8)
+        L = px(20)
+        if self.icon:
+            self.T(px(20), px(14), self.icon, a.c_icon_big, ACCENT_H)
+            L = px(56)
+        t = self.T(L, px(13), self.title, a.c_card, TEXT)
+        tb = self.bb(t)
+        x = tb[2] + px(10)
+        for k in self.chips:
+            x, _ = self.chip_at(k, x, (tb[1] + tb[3]) / 2, w - pw - px(20))
+        y = tb[3] + px(2)
+        for text, col in self.lines:
+            n = self.T(L, y, text, a.c_small, col, width=w - L - pw - px(30))
+            y = self.bb(n)[3] + px(1)
+        H = max(y + px(13), minh, px(60))
+        self.rr(self.bg, 0, 0, w, H, px(16))
+        x = w - px(16)
+        for p in reversed(self.pills):
+            pw_ = p.box[2] - p.box[0]
+            x -= pw_
+            dy = (H - px(p.h)) / 2
+            for i in p.ids:
+                self.cv.move(i, x - p.box[0], dy)
+            p.box = (x, dy, x + pw_, dy + px(p.h))
+            x -= px(8)
+        self.paint()
+        return H
+
+    def paint(self):
+        if self.built():
+            self.ic(self.bg, outline=lerp_color(BORDER, BORDER_H, self.hv), fill=lerp_color(CARD, CARD_H, self.hv * 0.7))
+
+    def motion(self, lx, ly):
+        if not getattr(self, "_in", False):
+            self._in = True
+            self.hover_to(1.0, self.paint)
+            self.shine()
+        return super().motion(lx, ly)
+
+    def leave(self):
+        self._in = False
+        self.hover_to(0.0, self.paint)
+        super().leave()
+
+
+class CSeg(Comp):
+    """Segmented control with a sliding selection pill."""
+    interactive = True
+
+    def __init__(self, sc, values, value, command, h=36):
+        super().__init__(sc)
+        self.values, self.value, self.command, self.h = list(values), value, command, h
+        self.sx = None
+        self._hot = None
+
+    def build(self, w, minh):
+        a = self.app
+        H = px(self.h)
+        bg = self.R(0, 0, 10, H, H / 2, fill="#1a1130", outline="#34245c")
+        self.sel_id = self.R(0, 0, 10, H, H / 2, fill=VIOLET)
+        x = px(4)
+        self.boxes, self.tids = [], []
+        for v in self.values:
+            t = self.T(x + px(16), H / 2, v, a.c_btn, MUTED, anchor="w")
+            x2 = self.bb(t)[2] + px(16)
+            self.boxes.append((x, x2))
+            self.tids.append(t)
+            x = x2
+        self.cw = x + px(4)
+        self.rr(bg, 0, 0, self.cw, H, H / 2)
+        self.sx = self.boxes[self.values.index(self.value)]
+        self._paint_sel()
+        self._paint_text()
+        return H
+
+    def _paint_sel(self):
+        H = px(self.h)
+        x1, x2 = self.sx
+        self.rr(self.sel_id, x1, px(3), x2, H - px(3), (H - px(6)) / 2)
+
+    def _paint_text(self):
+        for v, t in zip(self.values, self.tids):
+            self.ic(t, fill="#ffffff" if v == self.value else (TEXT if v == self._hot else MUTED))
+
+    def _idx(self, lx):
+        for i, (x1, x2) in enumerate(self.boxes):
+            if x1 <= lx < x2:
+                return i
+        return None
+
+    def motion(self, lx, ly):
+        i = self._idx(lx)
+        hot = self.values[i] if i is not None else None
+        if hot != self._hot:
+            self._hot = hot
+            self._paint_text()
+        return "hand2" if hot else ""
+
+    def leave(self):
+        self._hot = None
+        if self.built():
+            self._paint_text()
+
+    def click(self, lx, ly):
+        i = self._idx(lx)
+        if i is not None and self.values[i] != self.value:
+            self.set(self.values[i])
+            self.command(self.value)
+
+    def set(self, v):
+        self.value = v
+        if not self.built():
+            return
+        (a1, a2), (b1, b2) = self.sx, self.boxes[self.values.index(v)]
+        self._paint_text()
+
+        def step(e):
+            self.sx = (a1 + (b1 - a1) * e, a2 + (b2 - a2) * e)
+            if self.built():
+                self._paint_sel()
+        self.app.ticker.animate(("seg", id(self)), 0.32, step, ease=ease_out_back)
+
+
+class CJob(Comp):
+    """Progress of apply / revert / repair jobs: gradient bar with a shimmer + colour-coded live log."""
+
+    def __init__(self, sc, lines=9):
+        super().__init__(sc)
+        self.lines = lines
+        self.logs = []
+        self.st_txt, self.st_col, self.pct_txt = "Idle", MUTED, ""
+        self.frac, self.shimmer, self.running = 0.0, -1.0, False
+
+    def build(self, w, minh):
+        a = self.app
+        bg = self.R(0, 0, w, 10, px(16), fill=CARD, outline=BORDER)
+        self.st = self.T(px(20), px(16), self.st_txt, a.c_card, self.st_col, width=w - px(110))
+        self.pc = self.T(w - px(20), px(16), self.pct_txt, a.c_card, ACCENT_H, anchor="ne")
+        by = max(px(46), self.bb(self.st)[3] + px(10))
+        bh = px(10)
+        self.bx1, self.bx2, self.by, self.bh = px(20), w - px(20), by, bh
+        self.R(self.bx1, by, self.bx2, by + bh, bh / 2, fill=TRACK_OFF)
+        self.segs = [self.Rect(0, 0, 0, 0, fill=lerp_color(VIOLET, PINK, i / 25)) for i in range(26)]
+        self.cap1 = self.O(0, 0, 0, 0, fill=VIOLET)
+        self.cap2 = self.O(0, 0, 0, 0, fill=PINK)
+        self.shim = self.Rect(0, 0, 0, 0, fill="#f5d0fe", stipple="gray25", state="hidden")
+        ly = by + bh + px(16)
+        lh = px(19)
+        self.R(px(12), ly, w - px(12), ly + self.lines * lh + px(20), px(12), fill=INSET, outline=BORDER)
+        self.rows = []
+        for i in range(self.lines):
+            y = ly + px(10) + i * lh
+            self.rows.append((self.T(px(26), y, "", a.c_mono, DIM), self.T(px(100), y, "", a.c_body, MUTED)))
+        self.maxch = max(20, int((w - px(130)) / px(6.6)))
+        H = ly + self.lines * lh + px(20) + px(14)
+        self.rr(bg, 0, 0, w, H, px(16))
+        self._bar()
+        self._logs()
+        return H
+
+    def _bar(self):
+        if not self.built():
+            return
+        x1, x2, y, h = self.bx1, self.bx2, self.by, self.bh
+        fw = (x2 - x1) * self.frac
+        if fw <= 2:
+            for i in self.segs + [self.cap1, self.cap2]:
+                self.co(i, 0, 0, 0, 0)
+            self.ic(self.shim, state="hidden")
+            return
+        fw = max(fw, h)
+        r = h / 2
+        self.co(self.cap1, x1, y, x1 + h, y + h)
+        self.co(self.cap2, x1 + fw - h, y, x1 + fw, y + h)
+        self.ic(self.cap2, fill=lerp_color(VIOLET, PINK, fw / (x2 - x1)))
+        span = max(0.0, fw - h)
+        n = len(self.segs)
+        for i, s in enumerate(self.segs):
+            self.co(s, x1 + r + span * i / n, y, x1 + r + span * (i + 1) / n + 1, y + h)
+        if self.running and self.shimmer >= 0:
+            sx = x1 - px(90) + (fw + px(90)) * self.shimmer
+            a1, a2 = max(x1 + r, sx), min(x1 + fw - r, sx + px(90))
+            if a2 > a1:
+                self.co(self.shim, a1, y + px(2), a2, y + h - px(2))
+                self.ic(self.shim, state="normal")
+                return
+        self.ic(self.shim, state="hidden")
+
+    def _logs(self):
+        if not self.built():
+            return
+        shown = self.logs[-self.lines:]
+        for i, (t1, t2) in enumerate(self.rows):
+            if i < len(shown):
+                ts, lvl, msg = shown[i]
+                self.ic(t1, text=time.strftime("%H:%M:%S", time.localtime(ts)))
+                m = msg if len(msg) <= self.maxch else msg[:self.maxch - 1] + "…"
+                self.ic(t2, text=m, fill={"info": MUTED, "ok": OK, "warn": WARN, "err": BAD}.get(lvl, MUTED))
+            else:
+                self.ic(t1, text="")
+                self.ic(t2, text="")
+
+    def set_progress(self, frac):
+        start, frac = self.frac, max(0.0, min(1.0, frac))
+
+        def step(e):
+            self.frac = start + (frac - start) * e
+            self._bar()
+        self.app.ticker.animate(("prog", id(self)), 0.45, step)
+
+    def set_running(self, on):
+        if on == self.running:
+            return
+        self.running = on
+        if on:
+            self._loop()
+
+    def _loop(self):
+        if not self.running or not self.alive:
+            self.shimmer = -1
+            self._bar()
+            return
+
+        def step(e):
+            self.shimmer = e
+            self._bar()
+        self.app.ticker.animate(("shim", id(self)), 1.3, step, ease=ease_in_out, done=self._loop)
+
+    def add_logs(self, logs):
+        if not logs:
+            return
+        self.logs = (self.logs + [(ts, lvl, msg) for seq, ts, lvl, msg in logs])[-300:]
+        self._logs()
+
+    def _status(self, txt, col, pct):
+        self.st_txt, self.st_col, self.pct_txt = txt, col, pct
+        if self.built():
+            self.ic(self.st, text=txt, fill=col)
+            self.ic(self.pc, text=pct)
+
+    def show_job(self, job):
+        if not job:
+            return
+        total = max(1, job["total"])
+        if job["state"] == "running":
+            self.set_running(True)
+            verb = "Applying" if job["kind"] == "apply" else "Reverting"
+            self._status(f"{verb} {job['done']}/{job['total']}  —  {job['current']}", TEXT,
+                         f"{int(job['done'] / total * 100)}%")
+            self.set_progress(max(0.03, job["done"] / total))
+        else:
+            self.set_running(False)
+            self._status(f"Finished: {job['ok']} done · {job['skipped']} skipped · {job['failed']} failed",
+                         OK if not job["failed"] else WARN, "100%")
+            self.set_progress(1.0)
+
+
+# ---------------------------------------------------------------------------------------------- pages
+class Page(ctk.CTkFrame):
+    """Every page: one galaxy canvas; the header (title, subtitle, actions) and all content are drawn on it."""
+
+    def __init__(self, master, app, title, subtitle, header=132, seed=1, stars=120):
+        super().__init__(master, fg_color=BG, corner_radius=0)
+        self.app = app
+        self.sc = Scroller(self, app, header=header, seed=seed, stars=stars)
+        self.sc.pack(fill="both", expand=True)
+        self.cv = cv = self.sc.cv
+        self.head = []
+        self.title_ids = []
+        if title:
+            for col in ("#2a0f4f", "#1f0b3a", "#3a1670"):
+                self.title_ids.append(cv.create_text(0, 0, text=title, anchor="nw", font=app.c_title, fill=col))
+            self.t_main = cv.create_text(0, 0, text=title, anchor="nw", font=app.c_title, fill=TEXT)
+            self.t_line = [cv.create_line(0, 0, 0, 0, fill=lerp_color(VIOLET, PINK, i / 5), width=px(3),
+                                          capstyle="round") for i in range(5)]
+            self.t_sub = cv.create_text(0, 0, text=subtitle, anchor="nw", font=app.c_body, fill=MUTED)
+        self.sc.on_layout.append(self._layout_head)
+        self.shown_once = False
+
+    def add_head(self, comp):
+        self.sc.add_float(comp)
+        self.head.append(comp)
+        self.sc.relayout_soon()
+        return comp
+
+    def head_label(self, text=""):
+        return self.add_head(CLabel(self.sc, text, self.app.c_small, MUTED, wrap=False))
+
+    def _layout_head(self, W, H):
+        cv, x = self.cv, W - self.sc.padr
+        for c in reversed(self.head):
+            c.size(0)
+            c.moveto(x - c.cw, px(44) - c.hh / 2)
+            x -= c.cw + px(10)
+        if self.title_ids:
+            l = self.sc.padl
+            for (dx, dy), i in zip(((0, 3), (2, 1), (-1, 2)), self.title_ids):
+                cv.coords(i, l + px(dx), px(26) + px(dy))
+            cv.coords(self.t_main, l, px(26))
+            for k, i in enumerate(self.t_line):
+                cv.coords(i, l + px(2 + k * 9), px(72), l + px(9 + k * 9), px(72))
+            cv.coords(self.t_sub, l, px(84))
+            cv.itemconfigure(self.t_sub, width=max(px(260), W - self.sc.padr - l - px(24)))
+
+    def frame(self, now, dt):
+        self.sc.frame(now, dt)
+        if not self.title_ids or self.sc.pos > px(130):
+            return
+        if due(self, "_tsh", now, 30):
+            cv = self.cv
+            for k, i in enumerate(self.t_line):
+                cv.itemconfigure(i, fill=lerp_color(VIOLET, PINK, 0.5 + 0.5 * math.sin(now * 3.2 - k * 0.75)))
+            v = 0.5 + 0.5 * math.sin(now * 1.5)
+            for k, i in enumerate(self.title_ids):
+                cv.itemconfigure(i, fill=lerp_color("#160828", ("#3b1670", "#2a0f4f", "#5b21b6")[k], v))
+            self.app.flush()
+        if now > getattr(self, "_spark_t", 0):
+            r = self.sc.fx.rnd
+            self._spark_t = now + 0.9 + r() * 1.6
+            bb = self.cv.bbox(self.t_main)
+            if bb:
+                self.sc.fx.emit(bb[0] + (bb[2] - bb[0]) * r(), bb[1] + (bb[3] - bb[1]) * r(), n=3, speed=36,
+                                life=0.9, size=2.0, grav=-14, cols=("#ffffff", "#f5d0fe", ACCENT_H))
+
+    def on_show(self):
+        pass
+
+    def on_status(self, st):
+        pass
+
+    def on_selection(self):
+        pass
+
+
+class CategoryPage(Page):
+    def __init__(self, master, app, cat):
+        title, sub = CATS[cat]
+        super().__init__(master, app, title, sub, seed=sum(map(ord, cat)))
+        self.cat = cat
+        self.ids = [t for t in ORDER if TWEAKS[t]["cat"] == cat]
+        self.counter = self.head_label()
+        self.add_head(CButtons(self.sc, [Pill("Select all", lambda: self._all(True), h=34),
+                                         Pill("Clear", lambda: self._all(False), h=34)]))
+        if cat == "fortnite":
+            p = app.fortnite
+            self.sc.add(CNote(self.sc, ("✔  Fortnite found:  " + p) if p else
+                              "⚠  Fortnite was not found. Path-based tweaks (GPU preference, fullscreen "
+                              "optimizations) will be skipped.", "#1c0f38" if p else "#2a2010",
+                              "#4c2a86" if p else "#5a4518", font=app.c_small), bottom=12)
+        for tid in self.ids:
+            card = self.sc.add(TweakCard(self.sc, TWEAKS[tid]), bottom=10)
+            app.register_card(tid, card)
+        self.on_selection()
+
+    def _all(self, v):
+        for tid in self.ids:
+            self.app.set_selected(tid, v)
+
+    def on_selection(self):
+        n = sum(1 for t in self.ids if t in self.app.selected)
+        self.counter.set(f"{n} of {len(self.ids)} selected", ACCENT_H if n else MUTED)
+
+
+class StartupPage(Page):
+    def __init__(self, master, app):
+        super().__init__(master, app, "Startup Apps",
+                         "Everything that launches with Windows. Toggle the ones you want disabled - this uses the same "
+                         "switch as Task Manager's Startup tab, so nothing is deleted.", seed=21)
+        self.counter = self.head_label()
+        self.add_head(CButtons(self.sc, [Pill("↻  Refresh", self.refresh, h=34)]))
+        self.cards, self.ids = [], []
+        self.refresh()
+
+    def refresh(self):
+        for c in self.cards:
+            self.app.unregister_card(c.tw["id"], c)
+        self.sc.clear()
+        self.cards, self.ids = [], []
+        items = list_startup()
+        if not items:
+            self.sc.add_text("No startup entries found.", font=self.app.c_body, fill=MUTED)
+        for it in items:
+            tw = dict(make_startup_tweak(it["id"]))
+            tw["desc"] = it["cmd"] or tw["desc"]
+            applied = it["id"] in self.app.applied
+            disabled = (not it["enabled"]) and not applied
+            card = self.sc.add(TweakCard(self.sc, tw, disabled=disabled,
+                                         extra_chip="disabled" if disabled else None), bottom=10)
+            self.app.register_card(it["id"], card)
+            self.cards.append(card)
+            if not disabled:
+                self.ids.append(it["id"])
+        self.sc.to_top()
+        self.on_selection()
+
+    def on_selection(self):
+        n = sum(1 for t in self.ids if t in self.app.selected)
+        self.counter.set(f"{n} selected to disable", ACCENT_H if n else MUTED)
+
+
+# ---------------------------------------------------------------------------------------------- home
+class Planet:
+    """Shaded planet with a ring and an orbiting moon, drawn on the home canvas and animated every frame."""
+
+    def __init__(self, cv):
+        self.cv = cv
+        self.halo = [cv.create_oval(0, 0, 0, 0, fill=BG, outline="", tags="planet") for _ in range(6)]
+        self.ring_back = [cv.create_arc(0, 0, 0, 0, start=0, extent=180, style="arc", outline=c, width=w,
+                                        tags="planet") for c, w in (("#4c1d95", px(9)), ("#a78bfa", px(3)))]
+        self.body = [cv.create_oval(0, 0, 0, 0, fill=BG, outline="", tags="planet") for _ in range(20)]
+        self.band = [cv.create_arc(0, 0, 0, 0, start=200, extent=140, style="arc", outline="#5b21b6", width=px(2),
+                                   tags="planet") for _ in range(3)]
+        self.ring_front = [cv.create_arc(0, 0, 0, 0, start=180, extent=180, style="arc", outline=c, width=w,
+                                         tags="planet") for c, w in (("#6d28d9", px(9)), ("#e9d5ff", px(3)))]
+        self.moon_glow = cv.create_oval(0, 0, 0, 0, fill="#2a1450", outline="", tags="planet")
+        self.moon = cv.create_oval(0, 0, 0, 0, fill="#f5d0fe", outline="", tags="planet")
+        self.spark = [(cv.create_line(0, 0, 0, 0, fill=BG, width=px(1.5), tags="planet"),
+                       cv.create_line(0, 0, 0, 0, fill=BG, width=px(1.5), tags="planet")) for _ in range(5)]
+        self.orb = [cv.create_oval(0, 0, 0, 0, fill=BG, outline="", tags="planet") for _ in range(34)]
+        self.cx = self.cy = self.R = 0
+        self.th = 0.4
+        self.n = 0
+
+    img = None
+
+    def use_image(self, path, galaxy=None, sky=None):
+        """Show the baked planet. It is composited onto the galaxy pixels behind it, so the canvas draws a plain
+        opaque image (a fast blit) instead of alpha-blending every frame."""
+        cv = self.cv
         try:
-            mult = {"KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12}.get(v.split(" ")[1] if " " in v else "", 1)
-            return (0, float(num) * mult)
-        except (ValueError, IndexError):
-            return (1, v.lower())
-    items = sorted(tv.get_children(""), key=key, reverse=rev)
-    for i, iid in enumerate(items):
-        tv.move(iid, "", i)
+            self.src = cv.tk.call("image", "create", "photo", "-file", path)
+            self.photo = cv.tk.call("image", "create", "photo")
+        except Exception:
+            return
+        self.galaxy, self.sky = galaxy, sky
+        self.pw, self.ph = int(cv.tk.call("image", "width", self.src)), int(cv.tk.call("image", "height", self.src))
+        self.img = cv.create_image(self.cx, self.cy, image=self.photo, anchor="center", tags="planet")
+        cv.tag_raise(self.img, self.ring_back[-1])
+        for i in self.halo + self.body + self.band + self.ring_back + self.ring_front:
+            cv.itemconfigure(i, state="hidden")
+        for i in self.orb:
+            cv.tag_raise(i)
+        cv.tag_raise(self.moon_glow)
+        cv.tag_raise(self.moon)
+        self._front = None
+        self._comp_key = None
+        self.compose()
+
+    def compose(self):
+        if not self.img or not self.R:
+            return
+        tk = self.cv.tk
+        gx, gy = self.cv.coords(self.sky.img)[:2] if self.sky else (0, 0)
+        ready = bool(self.galaxy and all(self.galaxy.ready.values()))
+        x1, y1 = int(self.cx - self.pw / 2 - gx), int(self.cy - self.ph / 2 - gy)
+        key = (x1, y1, ready)
+        if key == self._comp_key:
+            return
+        self._comp_key = key
+        try:
+            tk.call(self.photo, "blank")
+            if ready:
+                gimg = self.galaxy.img["page"]
+                tk.call(self.photo, "copy", gimg, "-from", max(0, x1), max(0, y1), max(0, x1) + self.pw,
+                        max(0, y1) + self.ph, "-to", 0, 0)
+            tk.call(self.photo, "copy", self.src, "-compositingrule", "overlay")
+        except Exception:
+            pass
+
+    @staticmethod
+    def _shade(t):
+        stops = ("#14072b", "#3b0f74", "#6d28d9", "#a78bfa", "#f3e8ff")
+        t = max(0.0, min(0.999, t)) * (len(stops) - 1)
+        i = int(t)
+        return lerp_color(stops[i], stops[i + 1], t - i)
+
+    def place(self, cx, cy, R):
+        cv = self.cv
+        self.cx, self.cy, self.R = cx, cy, R
+        for k, i in enumerate(self.halo):
+            rr = R * (1.40 - k * 0.07)
+            cv.coords(i, cx - rr, cy - rr, cx + rr, cy + rr)
+            cv.itemconfigure(i, fill=lerp_color(BG, "#5b21b6", 0.06 + 0.05 * k))
+        n = len(self.body)
+        for k, i in enumerate(self.body):
+            t = k / (n - 1)
+            r = R * (1 - 0.82 * t)
+            ox = oy = -R * 0.36 * t
+            cv.coords(i, cx + ox - r, cy + oy - r, cx + ox + r, cy + oy + r)
+            cv.itemconfigure(i, fill=self._shade(t ** 1.25))
+        for k, i in enumerate(self.band):
+            rr = R * (0.55 + 0.17 * k)
+            cv.coords(i, cx - rr * 1.25, cy - rr * 0.55 + R * 0.12, cx + rr * 1.25, cy + rr * 0.55 + R * 0.12)
+        for ids in (self.ring_back, self.ring_front):
+            for i in ids:
+                cv.coords(i, cx - R * 1.95, cy - R * 0.46, cx + R * 1.95, cy + R * 0.46)
+        if self.img:
+            cv.coords(self.img, cx, cy)
+        cv.tag_raise("planet")
+        if self.img:
+            for i in self.halo + self.body + self.band + self.ring_back + self.ring_front:
+                cv.itemconfigure(i, state="hidden")
+            self.compose()
+
+    def frame(self, now, dt):
+        if not self.R:
+            return
+        cv, cx, cy, R = self.cv, self.cx, self.cy, self.R
+        self.n += 1
+        self.th += dt * 0.55
+        a, b = R * 2.45, R * 0.62
+        mx, my = cx + a * math.cos(self.th), cy + b * math.sin(self.th)
+        front = math.sin(self.th) > 0
+        mr = R * (0.13 + 0.03 * math.sin(self.th))
+        cv.coords(self.moon_glow, mx - mr * 2.1, my - mr * 2.1, mx + mr * 2.1, my + mr * 2.1)
+        cv.coords(self.moon, mx - mr, my - mr, mx + mr, my + mr)
+        if self.img:
+            self.compose()
+            hid = not front and (mx - cx) ** 2 + (my - cy) ** 2 < (R * 1.02 + mr) ** 2
+            cv.itemconfigure(self.moon, state="hidden" if hid else "normal")
+            cv.itemconfigure(self.moon_glow, state="hidden" if hid else "normal")
+        elif front != getattr(self, "_front", None):
+            self._front = front
+            if front:
+                cv.tag_raise(self.moon_glow)
+                cv.tag_raise(self.moon)
+            else:
+                cv.tag_lower(self.moon, self.halo[0])
+                cv.tag_lower(self.moon_glow, self.moon)
+        cols = ("#f5d0fe", "#c4b5fd", "#a5f3fc", "#ffffff", "#f0abfc")
+        no = len(self.orb)
+        for k, i in enumerate(self.orb):
+            a = now * 0.55 + k * 6.2832 / no
+            z = math.sin(a)
+            ox, oy = cx + math.cos(a) * R * 2.18, cy + z * R * 0.52 - math.cos(a) * R * 0.08
+            s = px(1.2 + 1.6 * (z + 1) / 2 + (0.8 if k % 5 == 0 else 0))
+            cv.coords(i, ox - s, oy - s, ox + s, oy + s)
+            cv.itemconfigure(i, fill=lerp_color(BG, cols[k % 5], 0.25 + 0.75 * (z + 1) / 2))
+            if self.img:
+                behind = z < 0 and (ox - cx) ** 2 + (oy - cy) ** 2 < (R * 0.98) ** 2
+                cv.itemconfigure(i, state="hidden" if behind else "normal")
+        if not due(self, "_spk", now, 24):
+            return
+        pulse = 0.5 + 0.5 * math.sin(now * 1.3)
+        for k, i in enumerate(() if self.img else self.halo):
+            if k in (0, 2, 4):
+                cv.itemconfigure(i, fill=lerp_color(BG, "#6d28d9", (0.05 + 0.05 * k) * (0.75 + 0.5 * pulse)))
+        for k, (l1, l2) in enumerate(self.spark):
+            ang = k * 1.9
+            sx, sy = cx + math.cos(ang) * R * (1.7 + 0.3 * (k % 2)), cy + math.sin(ang) * R * (1.15 + 0.2 * k % 2)
+            v = max(0.0, math.sin(now * (1.1 + k * 0.37) + k))
+            s = px(3 + 6 * v)
+            cv.coords(l1, sx - s, sy, sx + s, sy)
+            cv.coords(l2, sx, sy - s, sx, sy + s)
+            col = lerp_color(BG, "#f5d0fe", v)
+            cv.itemconfigure(l1, fill=col)
+            cv.itemconfigure(l2, fill=col)
 
 
-def dark_text(parent, app, height=10):
-    box = tk.Frame(parent, bg="#0a1018", highlightthickness=1, highlightbackground=BORDER)
-    t = tk.Text(box, height=height, bg="#0a1018", fg=TEXT, font=app.f_body, bd=0, relief="flat",
-                highlightthickness=0, padx=px(12), pady=px(10), wrap="word", insertbackground=BG,
-                selectbackground=ACCENT_DEEP, cursor="arrow")
-    sb = ttk.Scrollbar(box, orient="vertical", command=t.yview, style="Dark.Vertical.TScrollbar")
-    t.configure(yscrollcommand=sb.set)
-    sb.pack(side="right", fill="y")
-    t.pack(side="left", fill="both", expand=True)
-    for tag, kw in (("h", dict(font=app.f_card, foreground=TEXT, spacing1=px(10), spacing3=px(4))),
-                    ("sec", dict(font=app.f_chip, foreground=ACCENT, spacing1=px(14), spacing3=px(4))),
-                    ("k", dict(foreground=MUTED)), ("v", dict(foreground=TEXT)), ("dim", dict(foreground=DIM)),
-                    ("ok", dict(foreground=OK)), ("warn", dict(foreground=WARN)), ("bad", dict(foreground=BAD)),
-                    ("info", dict(foreground=ACCENT)), ("mono", dict(font=app.f_mono, foreground=MUTED)),
-                    ("b", dict(font=app.f_card))):
-        t.tag_configure(tag, **kw)
-    return box, t
+class HoverCard(Comp):
+    """Card background with an eased glowing border; subclasses draw the content."""
+    interactive = True
+    glow = BORDER_H
+    radius = 16
+
+    def card_bg(self, w):
+        self.bg = self.R(0, 0, w, 10, px(self.radius), fill=CARD, outline=BORDER)
+        return self.bg
+
+    def finish(self, w, nat, minh):
+        H = max(nat, minh)
+        self.rr(self.bg, 0, 0, w, H, px(self.radius))
+        self.paint()
+        return nat
+
+    def paint(self):
+        if self.built():
+            self.ic(self.bg, outline=lerp_color(BORDER, self.glow, self.hv), fill=lerp_color(CARD, CARD_H, self.hv * 0.7))
+            self.paint_extra()
+
+    def paint_extra(self):
+        pass
+
+    def motion(self, lx, ly):
+        if not getattr(self, "_in", False):
+            self._in = True
+            self.hover_to(1.0, self.paint)
+            self.shine()
+        return "hand2" if getattr(self, "on_click", None) else ""
+
+    def leave(self):
+        self._in = False
+        self.hover_to(0.0, self.paint)
+
+    def click(self, lx, ly):
+        if getattr(self, "on_click", None):
+            self.on_click()
 
 
-def text_put(t, parts):
-    t.configure(state="normal")
-    t.delete("1.0", "end")
-    for txt, tag in parts:
-        t.insert("end", txt, tag)
-    t.configure(state="disabled")
+class ProfileCard(HoverCard):
+    def __init__(self, sc, key, name, desc):
+        super().__init__(sc)
+        self.key, self.name, self.desc = key, name, desc
+        self.on_click = lambda: self.app.apply_profile(key)
+
+    def build(self, w, minh):
+        a = self.app
+        self.card_bg(w)
+        self.ic_id = self.T(px(18), px(15), PROFILE_ICONS.get(self.key, ""), a.c_icon_big, ACCENT_H)
+        t = self.T(px(50), px(15), self.name, a.c_card, TEXT)
+        self.go = self.T(w - px(18), px(16), "Use ›", a.c_small, DIM, anchor="ne")
+        d = self.T(px(18), self.bb(t)[3] + px(8), self.desc, a.c_small, MUTED, width=w - px(36))
+        return self.finish(w, self.bb(d)[3] + px(16), minh)
+
+    def paint_extra(self):
+        self.ic(self.go, fill=lerp_color(DIM, ACCENT_H, self.hv))
+        self.ic(self.ic_id, fill=lerp_color(ACCENT_H, PINK, self.hv))
 
 
+class OptionTile(HoverCard):
+    radius = 18
+
+    def __init__(self, sc, key, title, icon):
+        super().__init__(sc)
+        self.key, self.title, self.icon = key, title, icon
+        self.col = TILE_COLORS.get(key, ACCENT_H)
+        self.glow = self.col
+        self.on_click = lambda: self.app.show(key)
+        self.st_txt, self.st_col = "", DIM
+        self.update_stat()
+
+    def build(self, w, minh):
+        a, c = self.app, self.col
+        self.card_bg(w)
+        self.badge = self.R(px(16), px(16), px(60), px(60), px(13), fill=lerp_color(CARD, c, 0.16))
+        self.T(px(38), px(38), self.icon, a.c_icon_big, c, anchor="center")
+        t = self.T(px(16), px(72), self.title, a.c_card, TEXT)
+        desc = CATS[self.key][1].split(". ")[0].rstrip(".") + "." if self.key in CATS else TILE_INFO.get(self.key, "")
+        d = self.T(px(16), self.bb(t)[3] + px(3), desc, a.c_small, MUTED, width=w - px(32))
+        self.st = self.T(px(16), self.bb(d)[3] + px(9), self.st_txt, a.c_small, self.st_col)
+        return self.finish(w, self.bb(self.st)[3] + px(16), minh)
+
+    def paint_extra(self):
+        self.ic(self.badge, fill=lerp_color(lerp_color(CARD, self.col, 0.16), lerp_color(CARD, self.col, 0.36), self.hv))
+
+    def update_stat(self):
+        a, k = self.app, self.key
+        if k in CATS:
+            ids = [t for t in ORDER if TWEAKS[t]["cat"] == k]
+            ns = sum(1 for t in ids if t in a.selected)
+            na = sum(1 for t in ids if t in a.applied)
+            txt = f"{len(ids)} tweaks" + (f"  ·  {ns} selected" if ns else "") + (f"  ·  {na} on" if na else "")
+            col = ACCENT_H if ns else DIM
+        elif k == "apply":
+            txt, col = (f"{len(a.selected)} ready to apply", ACCENT_H) if a.selected else ("nothing selected", DIM)
+        elif k == "restore":
+            txt, col = f"{len(a.applied)} applied", OK if a.applied else DIM
+        elif k == "live":
+            on = sum(1 for v in ((a.engine_status or {}).get("live") or {}).values() if v)
+            txt, col = (f"{on} boost{'s' if on != 1 else ''} running", OK) if on else ("all off", DIM)
+        else:
+            txt, col = "open ›", DIM
+        self.st_txt, self.st_col = txt, col
+        if self.built():
+            self.ic(self.st, text=txt, fill=col)
+
+
+class StatTile(HoverCard):
+    def __init__(self, sc, caption, kind=None):
+        super().__init__(sc)
+        self.caption, self.kind = caption, kind
+        self.val_txt, self.sub_txt = "—", ""
+        self.num, self.bar_v, self.hist = None, 0.0, []
+
+    def build(self, w, minh):
+        a = self.app
+        self.card_bg(w)
+        self.T(px(18), px(15), self.caption, a.c_chip, DIM)
+        self.val = self.T(px(18), px(30), self.val_txt, a.c_big, TEXT)
+        self.sub = self.T(px(18), self.bb(self.val)[3] + px(1), self.sub_txt, a.c_small, MUTED, width=w - px(36))
+        gy = self.bb(self.sub)[3] + px(10)
+        gh = px(28)
+        self.g = (px(18), gy, w - px(18), gy + gh)
+        x1, y1, x2, y2 = self.g
+        self.gi = []
+        if self.kind == "bar":
+            ym = (y1 + y2) / 2
+            self.R(x1, ym - px(4), x2, ym + px(4), px(4), fill=TRACK_OFF)
+            self.gi = [self.Rect(0, 0, 0, 0, fill=lerp_color(VIOLET, ACCENT_H, i / 15)) for i in range(16)]
+        elif self.kind == "spark":
+            self.area = self.cv.create_polygon(0, 0, 0, 0, 0, 0, fill="#22113f", outline="", tags=(self.tag,))
+            self.line = self.cv.create_line(0, 0, 0, 0, fill=ACCENT_H, width=max(1, px(2)), tags=(self.tag,))
+            self.dot = self.O(0, 0, 0, 0, fill=PINK)
+        elif self.kind == "dots":
+            step = (x2 - x1) / 24
+            ym = (y1 + y2) / 2
+            self.gi = [self.O(x1 + i * step, ym - px(2.5), x1 + i * step + px(5), ym + px(2.5), fill=TRACK_OFF)
+                       for i in range(24)]
+        self.draw_graph()
+        return self.finish(w, y2 + px(16), minh)
+
+    def draw_graph(self):
+        if not self.built():
+            return
+        x1, y1, x2, y2 = self.g
+        ym = (y1 + y2) / 2
+        if self.kind == "bar":
+            fw = max(px(8), (x2 - x1) * self.bar_v)
+            n = len(self.gi)
+            for i, r in enumerate(self.gi):
+                self.co(r, x1 + fw * i / n, ym - px(4), x1 + fw * (i + 1) / n + 1, ym + px(4))
+                self.ic(r, fill=lerp_color(VIOLET, PINK if self.bar_v > 0.85 else ACCENT_H, i / n))
+        elif self.kind == "spark" and len(self.hist) > 1:
+            n = 40
+            step = (x2 - x1) / (n - 1)
+            off = n - len(self.hist)
+            pts = []
+            for i, v in enumerate(self.hist):
+                pts += [x1 + (off + i) * step, y2 - 2 - (y2 - y1 - 4) * v / 100.0]
+            self.co(self.area, *([pts[0], y2] + pts + [pts[-2], y2]))
+            self.co(self.line, *pts)
+            self.co(self.dot, pts[-2] - px(3), pts[-1] - px(3), pts[-2] + px(3), pts[-1] + px(3))
+        elif self.kind == "dots":
+            on = int(self.bar_v * 24)
+            for i, o in enumerate(self.gi):
+                self.ic(o, fill=lerp_color(VIOLET, PINK, i / 24) if i < on else TRACK_OFF)
+
+    def set_value_text(self, txt):
+        self.val_txt = txt
+        if self.built():
+            self.ic(self.val, text=txt)
+
+    def set_sub(self, txt):
+        if txt != self.sub_txt:
+            self.sub_txt = txt
+            if self.built():
+                self.ic(self.sub, text=txt)
+
+    def set_number(self, v, fmt="{:.0f}"):
+        start = self.num if self.num is not None else v
+        self.num = v
+        self.app.ticker.animate(("num", id(self)), 0.7, lambda e: self.set_value_text(fmt.format(start + (v - start) * e)))
+
+    def set_bar(self, frac):
+        start = self.bar_v
+
+        def step(e):
+            self.bar_v = start + (frac - start) * e
+            self.draw_graph()
+        self.app.ticker.animate(("bar", id(self)), 0.6, step)
+
+    def push(self, v):
+        self.hist = (self.hist + [v])[-40:]
+        self.draw_graph()
+
+
+class KVCard(HoverCard):
+    def __init__(self, sc, caption, rows):
+        super().__init__(sc)
+        self.caption = caption
+        self.rows = [[k, v, TEXT] for k, v in rows]
+        self.ids = {}
+
+    def build(self, w, minh):
+        a = self.app
+        self.card_bg(w)
+        self.T(px(20), px(16), self.caption, a.c_chip, DIM)
+        y = px(38)
+        for k, v, col in self.rows:
+            self.T(px(20), y, k, a.c_body, MUTED)
+            vi = self.T(px(170), y, v, a.c_body, col, width=w - px(190))
+            self.ids[k] = vi
+            y = max(y + px(22), self.bb(vi)[3] + px(4))
+        return self.finish(w, y + px(12), minh)
+
+    def set(self, k, v, col=TEXT):
+        for r in self.rows:
+            if r[0] == k:
+                if r[1] == v and r[2] == col:
+                    return
+                r[1], r[2] = v, col
+        if self.built() and k in self.ids:
+            self.ic(self.ids[k], text=v, fill=col)
+
+
+class HomePage(Page):
+    def __init__(self, master, app):
+        super().__init__(master, app, "", "", header=304, seed=3, stars=150)
+        cv, sc = self.cv, self.sc
+        self.kicker = cv.create_text(0, 0, text="✦  G A L A X Y   E D I T I O N", anchor="nw", font=app.c_chip,
+                                     fill=ACCENT_H)
+        self.glow = [cv.create_text(0, 0, text="2DEV  2WEEKS", anchor="nw", font=app.c_hero, fill=c)
+                     for c in ("#1f0b3a", "#2a0f4f", "#3a1670", "#2a0f4f")]
+        self.h1 = cv.create_text(0, 0, text="2DEV", anchor="nw", font=app.c_hero, fill=TEXT)
+        self.h2 = cv.create_text(0, 0, text="2WEEKS", anchor="nw", font=app.c_hero, fill=ACCENT_H)
+        self.tagl = cv.create_text(0, 0, anchor="nw", font=app.c_body, fill=MUTED,
+                                   text="Windows & Fortnite optimizer. Every change is explained, measured, verified and "
+                                        "reversible - pick a profile or jump into any section below.")
+        self.stat = cv.create_text(0, 0, anchor="nw", font=app.c_small, fill=DIM, text="●  starting…")
+        self.planet = Planet(cv)
+        if app.galaxy.planet_file:
+            self.planet.use_image(app.galaxy.planet_file, app.galaxy, self.sc.sky)
+        self.hero = sc.add_float(CButtons(sc, [Pill("★  Select recommended", self._select_rec, "primary", 44),
+                                               Pill("Review & apply  →", lambda: app.show("apply"), h=44),
+                                               Pill("Deep analysis", lambda: app.show("system"), h=44)], gap=10))
+        sc.on_layout.append(self._layout_hero)
+        sc.add_text("OPTIMIZATION PROFILES   ·   picks only what this PC supports, never experimental", top=4)
+        sc.add_grid([ProfileCard(sc, k, n, d) for k, (n, d, _) in PROFILES.items()], 3, gap=12, bottom=10)
+        sc.add(CButtons(sc, [Pill("Save selection as Custom", app.save_custom, h=32)]), bottom=6)
+        sc.add_text("EVERYTHING IN ONE PLACE", top=16)
+        self.tiles = [OptionTile(sc, e[0], e[1], e[2]) for e in NAV if not isinstance(e, str) and e[0] != "home"]
+        sc.add_grid(self.tiles, 4, gap=12, bottom=8)
+        sc.add_text("LIVE SYSTEM", top=16)
+        self.t_proc = StatTile(sc, "PROCESSES", "dots")
+        self.t_cpu = StatTile(sc, "CPU LOAD", "spark")
+        self.t_mem = StatTile(sc, "MEMORY", "bar")
+        self.t_up = StatTile(sc, "UPTIME", None)
+        sc.add_grid([self.t_proc, self.t_cpu, self.t_mem, self.t_up], 4, gap=12, bottom=12)
+        si = app.sysinfo
+        self.sysc = sc.add(KVCard(sc, "SYSTEM", [
+            ("Processor", f"{si['cpu']}  ·  {si['threads']} threads"), ("Graphics", si["gpu"]),
+            ("Windows", si["os"]), ("Memory", fmt_bytes(si["ram"]) + " installed"),
+            ("Fortnite", app.fortnite or "Not found"), ("Status", "Starting…"), ("Optimizations", "")]), bottom=12)
+        sc.add_text(f"✦  crafted by {CREDIT}   ·   {APP_NAME} v{VERSION}   ·   nothing changes until "
+                    "you press Apply", top=6, font=app.c_small, fill=DIM)
+        self.proc_base = None
+        self.update_counts()
+
+    def _layout_hero(self, W, H):
+        cv, l = self.cv, self.sc.padl
+        R = px(72)
+        pcx = W - self.sc.padr - px(150)
+        cv.coords(self.kicker, l, px(34))
+        y = px(56)
+        for (dx, dy), i in zip(((0, 4), (3, 1), (-2, 2), (1, -1)), self.glow):
+            cv.coords(i, l + px(dx), y + px(dy))
+        cv.coords(self.h1, l, y)
+        bb = cv.bbox(self.h1)
+        cv.coords(self.h2, (bb[2] if bb else l) + px(14), y)
+        cv.coords(self.tagl, l, px(128))
+        cv.itemconfigure(self.tagl, width=max(px(280), pcx - R * 2.3 - l))
+        tb = cv.bbox(self.tagl)
+        cv.coords(self.stat, l, (tb[3] if tb else px(170)) + px(10))
+        self.hero.size(0)
+        self.hero.moveto(l, px(222))
+        self.planet.place(pcx, px(148), R)
+
+    def frame(self, now, dt):
+        super().frame(now, dt)
+        self.planet.frame(now, dt)
+        self.app.flush()
+        if not due(self, "_glow", now, 30):
+            return
+        v = 0.5 + 0.5 * math.sin(now * 1.6)
+        for k, i in enumerate(self.glow):
+            self.cv.itemconfigure(i, fill=lerp_color("#1a0933", "#5b21b6" if k == 2 else "#3b1670", v))
+        self.cv.itemconfigure(self.h2, fill=lerp_color(ACCENT_H, "#f0abfc", 0.5 + 0.5 * math.sin(now * 0.9)))
+        self.cv.itemconfigure(self.kicker, fill=lerp_color(ACCENT_H, CYAN, 0.5 + 0.5 * math.sin(now * 0.7 + 1)))
+        p = self.hero.pills[0]
+        if p.v < 0.01:
+            p.paint(lerp_color(VIOLET, "#b05cff", v))
+
+    def _select_rec(self):
+        n = 0
+        for tid in ORDER:
+            tw = TWEAKS[tid]
+            if tw.get("rec") and tid not in self.app.selected and compat(tw)[0] and tw["cat"] != "tools":
+                self.app.set_selected(tid, True)
+                n += 1
+        total = sum(1 for t in ORDER if TWEAKS[t].get("rec"))
+        self.app.toast(f"{total} recommended optimizations selected" + (f" ({n} new)" if n else ""), "ok")
+
+    def on_stats(self, s):
+        if self.proc_base is None:
+            self.proc_base = s["procs"]
+        self.t_proc.set_number(s["procs"])
+        d = s["procs"] - self.proc_base
+        self.t_proc.set_sub(f"{self.proc_base} when the app opened" + (f"  ({d:+d})" if d else ""))
+        self.t_proc.set_bar(min(1.0, s["procs"] / 300.0))
+        self.t_cpu.set_number(s["cpu"], "{:.0f}%")
+        self.t_cpu.set_sub("last 60 seconds")
+        self.t_cpu.push(s["cpu"])
+        self.t_mem.set_number(s["mem_pct"], "{:.0f}%")
+        self.t_mem.set_sub(f"{fmt_bytes(s['mem_used'])} of {fmt_bytes(s['mem_total'])}")
+        self.t_mem.set_bar(s["mem_pct"] / 100.0)
+        self.t_up.set_value_text(fmt_uptime(s["uptime"]))
+        self.t_up.set_sub("since last restart")
+
+    def on_status(self, st):
+        if st:
+            adm = st.get("admin")
+            self.sysc.set("Status", f"Running (v{st['version']})" + ("" if adm else "  —  not admin"),
+                          OK if adm else WARN)
+            self.cv.itemconfigure(self.stat, fill=OK if adm else WARN,
+                                  text="●  Running with administrator rights" if adm else
+                                  "●  Not admin - Windows will ask for permission when you apply")
+        else:
+            self.sysc.set("Status", "Not ready", BAD)
+        self.update_counts()
+
+    def update_counts(self):
+        self.sysc.set("Optimizations", f"{len(self.app.applied)} applied  ·  {len(self.app.selected)} selected")
+        for t in self.tiles:
+            t.update_stat()
+
+    def on_selection(self):
+        self.update_counts()
+
+
+# ---------------------------------------------------------------------------------------------- apply / restore / live
+class ApplyOptions(PillHost):
+    def __init__(self, sc, page):
+        super().__init__(sc)
+        self.page = page
+        self.tg = Toggle(sc.app.ui_prefs.get("restore_point", True))
+        self.summary = ""
+        self.pills = [Pill("⚡  Apply optimizations", page._apply, "primary", 46),
+                      Pill("Clear", page._clear, h=46)]
+
+    def build(self, w, minh):
+        self._hp = None
+        a = self.app
+        bg = self.R(0, 0, w, 10, px(16), fill=CARD, outline=BORDER)
+        self.T(px(20), px(16), "OPTIONS", a.c_chip, DIM)
+        self.tg.draw(self, px(20), px(40))
+        self.tl = self.T(px(78), px(52), "Create a System Restore point first", a.c_body, TEXT, anchor="w")
+        s = self.T(px(20), px(80), self.summary, a.c_small, MUTED, width=w - px(40))
+        y = self.bb(s)[3] + px(16)
+        x = px(20)
+        for p in self.pills:
+            x += p.draw(self, x, y) + px(8)
+        H = y + px(46) + px(20)
+        self.rr(bg, 0, 0, w, H, px(16))
+        return H
+
+    def _on_toggle(self, lx, ly):
+        tb = self.bb(self.tl)
+        return self.tg.hit(lx, ly) or (tb[0] <= lx <= tb[2] and tb[1] - px(4) <= ly <= tb[3] + px(4))
+
+    def motion(self, lx, ly):
+        if self._on_toggle(lx, ly):
+            self.pill_motion(-1, -1)
+            return "hand2"
+        return super().motion(lx, ly)
+
+    def click(self, lx, ly):
+        if self._on_toggle(lx, ly):
+            self.tg.set(not self.tg.on)
+            self.app.set_pref("restore_point", self.tg.on)
+        else:
+            super().click(lx, ly)
+
+
+class SelList(Comp):
+    """The selected items, grouped by section: click a name for details, the cross removes it."""
+    interactive = True
+
+    def __init__(self, sc):
+        super().__init__(sc)
+        self.ids = []
+        self.rows = []
+        self._hot = None
+
+    def build(self, w, minh):
+        a = self.app
+        bg = self.R(0, 0, w, 10, px(16), fill=CARD, outline=BORDER)
+        self.T(px(20), px(16), f"SELECTED  ·  {len(self.ids)}", a.c_chip, DIM)
+        self.hl = self.R(0, 0, 0, 0, px(8), fill=CARD_H, state="hidden")
+        y = px(40)
+        self.rows = []
+        if not self.ids:
+            self.T(px(20), y, "Your selection is empty. Pick a profile on Home or optimizations from the sections "
+                              "on the left.", a.c_body, DIM, width=w - px(40))
+            y += px(40)
+        last = None
+        rh = px(30)
+        for tid in self.ids:
+            tw = get_tweak(tid)
+            if not tw:
+                continue
+            if tw["cat"] != last:
+                self.T(px(20), y + (px(8) if last else 0), cat_name(tw["cat"]).upper(), a.c_chip, ACCENT_H)
+                y += px(26) if last else px(18)
+                last = tw["cat"]
+            ok = compat(tw)[0]
+            t = self.T(px(20), y + rh / 2, tw["title"], a.c_body, TEXT if ok else DIM, anchor="w")
+            x = self.T(w - px(22), y + rh / 2, "✕", a.c_body, DIM, anchor="e")
+            rx = w - px(54)
+            if tw.get("reboot") and not tw.get("oneshot"):
+                r = self.T(rx, y + rh / 2, "restart", a.c_small, WARN, anchor="e")
+                rx = self.bb(r)[0] - px(10)
+            lvl = tw.get("level") or "safe"
+            if lvl != "safe":
+                self.T(rx, y + rh / 2, lvl, a.c_small, WARN if lvl == "advanced" else EXP, anchor="e")
+            self.rows.append({"tw": tw, "y": y, "t": t, "x": x, "col": TEXT if ok else DIM})
+            y += rh
+        H = max(y + px(14), minh)
+        self.rr(bg, 0, 0, w, H, px(16))
+        self.cv.tag_raise(self.hl, bg)
+        self._hot = None
+        return H
+
+    def _row(self, ly):
+        rh = px(30)
+        return next((r for r in self.rows if r["y"] <= ly < r["y"] + rh), None)
+
+    def motion(self, lx, ly):
+        r = self._row(ly)
+        part = None if not r else ("x" if lx > self.w - px(46) else "t")
+        hot = (id(r), part) if r else None
+        if hot != self._hot:
+            self._paint(False)
+            self._hot = hot
+            self._cur = (r, part)
+            self._paint(True)
+        return "hand2" if r else ""
+
+    def _paint(self, on):
+        if not self._hot or not self.built():
+            if not on:
+                self.ic(self.hl, state="hidden")
+            return
+        r, part = self._cur
+        if on:
+            self.rr(self.hl, px(10), r["y"], self.w - px(10), r["y"] + px(30), px(8))
+            self.ic(self.hl, state="normal")
+            self.ic(r["x"], fill=BAD if part == "x" else DIM)
+            self.ic(r["t"], fill=ACCENT_H if part == "t" else r["col"])
+        else:
+            self.ic(self.hl, state="hidden")
+            self.ic(r["x"], fill=DIM)
+            self.ic(r["t"], fill=r["col"])
+
+    def leave(self):
+        self._paint(False)
+        self._hot = None
+
+    def click(self, lx, ly):
+        r = self._row(ly)
+        if not r:
+            return
+        if lx > self.w - px(46):
+            self.app.set_selected(r["tw"]["id"], False)
+        else:
+            show_details(self.app, r["tw"])
+
+
+class ApplyPage(Page):
+    def __init__(self, master, app):
+        super().__init__(master, app, "Apply",
+                         "Review your selection and apply everything in one go. The work keeps running in the background, "
+                         "so you can close this window at any time.", seed=31)
+        self.opts = self.sc.add(ApplyOptions(self.sc, self), bottom=12)
+        self.banner = None
+        self.list = self.sc.add(SelList(self.sc), bottom=12)
+        self.job = self.sc.add(CJob(self.sc, lines=9))
+        self._dirty = True
+        self.on_selection()
+
+    def _hide_banner(self):
+        if self.banner:
+            self.sc.remove(self.banner)
+            self.banner = None
+
+    def show_banner(self):
+        if not self.banner:
+            self.banner = CNote(self.sc, "⚠  Restart your PC to finish applying these optimizations.", "#2a1d0c",
+                                "#5a4518", TEXT, [Pill("Restart now", self.app.restart_pc, "primary", 34),
+                                                  Pill("Later", self._hide_banner, h=34)], font=self.app.c_card)
+            self.sc.add(self.banner, bottom=12, index=1)
+
+    def _clear(self):
+        self.app.clear_selection()
+
+    def _apply(self):
+        ids = sorted(self.app.selected, key=order_key)
+        if not ids:
+            self.app.toast("Select at least one optimization first.", "warn")
+            return
+        if not self.app.engine_online:
+            self.app.toast("Still starting up, try again in a second.", "err")
+            return
+        self.opts.pills[0].enabled = False
+        self.opts.redraw()
+
+        def done(res):
+            self.opts.pills[0].enabled = True
+            self.opts.redraw()
+            if res and res.get("ok"):
+                self.app.toast(f"Applying {len(ids)} optimizations…", "info")
+                self.app.clear_selection()
+            else:
+                self.app.toast((res or {}).get("error", "Something went wrong."), "err")
+        self.app.link.call_async("apply", done, ids=ids, restore_point=self.opts.tg.on)
+
+    def on_show(self):
+        if self._dirty:
+            self._rebuild()
+
+    def _rebuild(self):
+        self._dirty = False
+        self.list.ids = sorted(self.app.selected, key=order_key)
+        self.list.redraw()
+
+    def on_selection(self):
+        self._dirty = True
+        if self.app.current == "apply":
+            self._rebuild()
+        n = len(self.app.selected)
+        reboot = sum(1 for t in self.app.selected if (get_tweak(t) or {}).get("reboot"))
+        sel = [get_tweak(t) for t in self.app.selected if get_tweak(t)]
+        notes = []
+        bad = [t["title"] for t in sel if not compat(t)[0]]
+        if bad:
+            notes.append(f"⚠ {len(bad)} not supported on this PC - they will be skipped.")
+        adv = sum(1 for t in sel if t.get("level") == "advanced")
+        exp = sum(1 for t in sel if t.get("level") == "experimental")
+        if adv or exp:
+            notes.append(f"⚠ {adv} advanced / {exp} experimental - click their names to read the trade-offs.")
+        for t in sel:
+            g = t.get("group")
+            if g:
+                other = [o for o in self.app.applied if o != t["id"] and (get_tweak(o) or {}).get("group") == g]
+                if other:
+                    notes.append(f"⚠ '{t['title']}' needs '{get_tweak(other[0])['title']}' reverted first "
+                                 "(Restore page).")
+        if not is_admin() and any(needs_admin(t) for t in sel):
+            notes.append("⚠ Windows will ask for administrator permission when you press Apply - the admin part "
+                         "runs in a short hidden helper that closes when it's done.")
+        self.opts.summary = ((f"{n} item(s) will be applied. {reboot} of them need a restart to take effect. "
+                              "Originals are saved so you can revert any of them later. Click any name below to see "
+                              "exactly what it changes." + ("\n" + "\n".join(notes) if notes else ""))
+                             if n else "Nothing selected yet. Pick a profile on Home or optimizations from the "
+                                       "sections on the left.")
+        self.opts.pills[0].text = f"⚡  Apply {n} optimization{'s' if n != 1 else ''}" if n else \
+            "⚡  Apply optimizations"
+        self.opts.redraw()
+
+
+class RestorePage(Page):
+    def __init__(self, master, app):
+        super().__init__(master, app, "Restore",
+                         "Every applied optimization saved the original setting first. Revert one, or everything.",
+                         seed=41)
+        self.head_btns = self.add_head(CButtons(self.sc, [
+            Pill("Verify applied", self._verify, h=34), Pill("Export backup", lambda: export_backup(app), h=34),
+            Pill("↺  Revert everything", self._revert_all, "danger", 34)]))
+        self.vstat = {}
+        self.job = CJob(self.sc, lines=6)
+        self._sig = None
+        self.rebuild()
+
+    def rebuild(self):
+        applied = self.app.applied
+        sig = (tuple(sorted(applied)), tuple(sorted(self.vstat.items())))
+        if sig == self._sig:
+            return
+        self._sig = sig
+        self.sc.clear(keep=(self.job,))
+        ids = sorted(applied, key=order_key)
+        self.head_btns.set(2, enabled=bool(ids))
+        if not ids:
+            self.sc.add(CNote(self.sc, "↺   Nothing to restore - no optimizations are applied.", CARD, BORDER,
+                              MUTED), bottom=12)
+        vs_txt = {"active": "✔ verified: active", "partial": "⚠ partially active - something changed it back",
+                  "inactive": "✖ no longer active - revert and apply again",
+                  "unchecked": "– not checkable automatically"}
+        vs_col = {"active": OK, "partial": WARN, "inactive": BAD, "unchecked": DIM}
+        for tid in ids:
+            tw = get_tweak(tid)
+            if not tw:
+                continue
+            when = time.strftime("%d %b %Y, %H:%M", time.localtime(applied[tid]))
+            lines = [(f"{cat_name(tw['cat'])}  ·  applied {when}", MUTED)]
+            vs = self.vstat.get(tid)
+            if vs:
+                lines.append((vs_txt[vs], vs_col[vs]))
+            self.sc.add(CRow(self.sc, tw["title"], lines, [Pill("Revert", lambda t=tid: self._revert([t]), h=32)]),
+                        bottom=10)
+        self.sc.add(self.job, top=6)
+
+    def _revert(self, ids):
+        if not self.app.engine_online:
+            self.app.toast("Still starting up, try again in a second.", "err")
+            return
+
+        def done(res):
+            if res and res.get("ok"):
+                self.app.toast(f"Reverting {len(ids)} item(s)…", "info")
+            else:
+                self.app.toast((res or {}).get("error", "Something went wrong."), "err")
+        self.app.link.call_async("revert", done, ids=ids)
+
+    def _verify(self):
+        ids = list(self.app.applied)
+        if not ids:
+            self.app.toast("Nothing is applied.", "info")
+            return
+        self.app.toast("Re-reading the live settings…", "info")
+
+        def done(res):
+            if isinstance(res, Exception):
+                self.app.toast(f"Verify failed: {res}", "err")
+                return
+            self.vstat = res
+            self.rebuild()
+            bad = sum(1 for v in res.values() if v in ("partial", "inactive"))
+            self.app.toast(f"{len(res)} checked: " + (f"{bad} changed back since applying." if bad else
+                                                      "everything checkable is still active."),
+                           "warn" if bad else "ok", 5)
+        self.app.bg(lambda: {t: verify_tweak(get_tweak(t))[0] for t in ids if get_tweak(t)}, done)
+
+    def _revert_all(self):
+        ids = sorted(self.app.applied, key=order_key, reverse=True)
+        if ids and ask(self.app, "Revert everything?", f"All {len(ids)} applied optimizations go back to their "
+                                                       "original settings.", "Revert all", danger=True):
+            self._revert(ids)
+
+    def on_show(self):
+        self.rebuild()
+
+    def on_status(self, st):
+        if self.app.current == "restore":
+            self.rebuild()
+
+
+class LivePage(Page):
+    FEATURES = [
+        ("timer", "0.5 ms timer resolution",
+         "Holds Windows' system timer at its finest resolution while the app runs. Sleep() calls in games and drivers "
+         "wake up on time, which smooths frame pacing and input. Released instantly when turned off."),
+        ("fn_boost", "Fortnite priority booster",
+         "Watches for FortniteClient-Win64-Shipping.exe and raises it to High priority the moment it starts."),
+        ("bg_deprio", "Background de-prioritizer",
+         "While Fortnite runs, known background apps (OneDrive, Teams, Steam/Epic web helpers, Widgets...) drop to "
+         "Below Normal priority. Restored automatically when you close the game."),
+        ("standby", "Smart standby-memory cleaner (experimental)",
+         "While Fortnite runs, empties the standby list only when free RAM drops under 1 GB. Standby memory is a "
+         "cache, so this only helps low-RAM systems that actually stutter - benchmark before keeping it on."),
+        ("bg_close", "Auto-close background apps while gaming",
+         "While Fortnite runs, keeps ending Widgets, Phone Link, Game Bar, OneDrive, updaters and similar helpers "
+         "the moment they pop up. Never touches Epic, anti-cheat, Discord, browsers or Teams."),
+    ]
+
+    def __init__(self, master, app):
+        super().__init__(master, app, "Live Booster",
+                         "Real-time boosts that run in the background. These apply instantly - no restart needed - "
+                         "and keep working after you close this window.", seed=51)
+        self.cards = {}
+        for key, title, desc in self.FEATURES:
+            self.cards[key] = self.sc.add(ToggleCard(self.sc, title, desc, on_toggle=lambda v, k=key: self._set(k, v)),
+                                          bottom=10)
+        self.sc.add_text("QUICK ACTIONS", top=14)
+        self.sc.add(CButtons(self.sc, [
+            Pill("▶  Launch Fortnite", self._launch, "primary", 40),
+            Pill("Free standby RAM", lambda: self._action("purge_standby", "Standby memory released"), h=40),
+            Pill("Flush DNS", lambda: self._action("flush_dns", "DNS cache flushed"), h=40)]))
+
+    def _set(self, key, v):
+        tg = self.cards[key].tg
+        if not self.app.engine_online:
+            self.app.toast("Still starting up, try again in a second.", "err")
+            return
+        tg.set(v)
+        self._pending = time.time()
+
+        def done(res):
+            if not (res and res.get("ok")):
+                tg.set(not v)
+                self.app.toast((res or {}).get("error", "Something went wrong."), "err")
+            else:
+                self.app.toast(("Enabled: " if v else "Disabled: ") +
+                               dict((k, t) for k, t, _ in self.FEATURES).get(key, key), "ok" if v else "info")
+        self.app.link.call_async("live_set", done, key=key, value=v)
+
+    def _action(self, name, msg):
+        self.app.link.call_async("action", lambda r: self.app.toast(msg if r and r.get("ok") else "Action failed.",
+                                                                    "ok" if r and r.get("ok") else "err"), name=name)
+
+    def _launch(self):
+        try:
+            os.startfile("com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite"
+                         "?action=launch&silent=true")
+            self.app.toast("Launching Fortnite through the Epic Games Launcher…", "info")
+        except OSError:
+            self.app.toast("Epic Games Launcher not found.", "err")
+
+    def on_status(self, st):
+        if not st or time.time() - getattr(self, "_pending", 0) < 1.5:
+            return
+        live, li = st.get("live", {}), st.get("live_info", {})
+        for k in LIVE_KEYS:
+            tg = self.cards[k].tg
+            if tg.on != bool(live.get(k)):
+                tg.set(bool(live.get(k)))
+        c = self.cards
+        c["timer"].set_info(f"current {li.get('timer_ms', 0):.2f} ms")
+        fn = li.get("fortnite")
+        c["fn_boost"].set_info("Fortnite running" if fn else "Fortnite not running", OK if fn else DIM)
+        c["bg_deprio"].set_info(f"{li.get('deprio', 0)} apps lowered" if fn else "")
+        c["standby"].set_info(f"{li.get('purges', 0)} purges this session")
+        c["bg_close"].set_info(f"{li.get('closed', 0)} apps closed" if fn else "")
+
+
+# ---------------------------------------------------------------------------------------------- details / search
 def show_details(app, tw):
     """Everything about one tweak: level, benefit, drawbacks, requirements, exact before -> after, live status."""
-    top = tk.Toplevel(app.root, bg=BG)
+    top = ctk.CTkToplevel(app.root, fg_color=BG)
+    top.withdraw()
     top.title(tw["title"])
     top.transient(app.root)
-    W, H = px(760), px(620)
-    x = app.root.winfo_rootx() + (app.root.winfo_width() - W) // 2
-    y = app.root.winfo_rooty() + (app.root.winfo_height() - H) // 2
-    top.geometry(f"{W}x{H}+{max(0, x)}+{max(0, y)}")
-    try:
-        top.iconphoto(False, app._icon)
-    except Exception:
-        pass
-    box, t = dark_text(top, app, height=20)
-    box.pack(fill="both", expand=True, padx=px(16), pady=(px(16), px(8)))
-    bar = tk.Frame(top, bg=BG)
-    bar.pack(fill="x", padx=px(16), pady=(0, px(14)))
-    Btn(bar, app, "Close", top.destroy, kind="ghost").pack(side="right")
+    W, H = 760, 640
+    top.geometry(f"{W}x{H}")
+    tb = rich_text(top, app, height=520, bg=BG)
+    tb.pack(fill="both", expand=True, padx=16, pady=(16, 8))
+    bar = ctk.CTkFrame(top, fg_color="transparent")
+    bar.pack(fill="x", padx=16, pady=(0, 14))
+    button(bar, "Close", top.destroy, "ghost").pack(side="right")
     tid = tw["id"]
-    if not app_is_applied(app, tid) or tw.get("oneshot"):
-        ok, _, _ = compat(tw)
-        if ok:
-            def sel():
-                app.set_selected(tid, True)
-                app.toast(f"Selected: {tw['title']}", "ok")
-            Btn(bar, app, "Select for apply", sel, kind="primary").pack(side="right", padx=(0, px(8)))
-    text_put(t, [("Loading…", "dim")])
+    if (tid not in app.applied or tw.get("oneshot")) and compat(tw)[0]:
+        def sel():
+            app.set_selected(tid, True)
+            app.toast(f"Selected: {tw['title']}", "ok")
+        button(bar, "Select for apply", sel, "primary").pack(side="right", padx=(0, 8))
+    text_put(tb, [("Loading…", "dim")])
+    top.update_idletasks()
+    x = app.root.winfo_rootx() + (app.root.winfo_width() - top.winfo_width()) // 2
+    y = app.root.winfo_rooty() + (app.root.winfo_height() - top.winfo_height()) // 2
+    top.geometry(f"+{max(0, x)}+{max(0, y)}")
+    top.deiconify()
+    dark_titlebar(top, BG)
+    set_window_icon(top)
+    _safe(lambda: top.attributes("-alpha", 0.0))
+    app.ticker.animate(("dlg", id(top)), 0.22, lambda e: _safe(lambda: top.attributes("-alpha", e)))
+    top.bind("<Escape>", lambda e: top.destroy())
 
     def work():
-        rows = change_rows(tw)
-        status = verify_tweak(tw) if app_is_applied(app, tid) else None
-        return rows, status
+        return change_rows(tw), (verify_tweak(tw) if tid in app.applied else None)
 
     def done(res):
+        if not top.winfo_exists():
+            return
         if isinstance(res, Exception):
-            text_put(t, [(f"Could not read details: {res}", "bad")])
+            text_put(tb, [(f"Could not read details: {res}", "bad")])
             return
         rows, status = res
         lvl = tw.get("level", "safe")
@@ -4859,49 +6566,35 @@ def show_details(app, tw):
                 P.append(("  " + l + "\n", "mono"))
         else:
             P.append(("Not applied yet. After applying, this re-reads the live settings to confirm them.\n", "dim"))
-        text_put(t, P)
+        text_put(tb, P)
     app.bg(work, done)
 
 
-def app_is_applied(app, tid):
-    return tid in app.applied
-
-
 class SearchPage(Page):
-    def __init__(self, parent, app):
-        super().__init__(parent, app, "Search", "Find any tweak by name, description, registry key or service.")
+    LEVELS = {"All": "all", "Safe": "safe", "Advanced": "advanced", "Experimental": "experimental"}
+
+    def __init__(self, master, app):
+        super().__init__(master, app, "Search", "Find any tweak by name, description, registry key or service.",
+                         seed=61)
         self.query, self.level = "", "all"
-        self.count = tk.Label(self.head_right, text="", bg=BG, fg=MUTED, font=app.f_small)
-        self.count.pack(side="left", padx=(0, px(12)))
-        self.lv_btns = {}
-        for key, label in (("all", "All"), ("safe", "Safe"), ("advanced", "Advanced"), ("experimental", "Experimental")):
-            b = Btn(self.head_right, app, label, lambda k=key: self.set_level(k), kind="ghost", height=30)
-            b.pack(side="left", padx=(0, px(6)))
-            self.lv_btns[key] = b
-        Btn(self.head_right, app, "Select shown", self._select_shown, kind="ghost", height=30).pack(side="left")
-        self.area = ScrollArea(self, app)
-        self.area.pack(fill="both", expand=True, padx=(px(34), px(18)), pady=(0, px(16)))
+        self.count = self.head_label()
+        self.add_head(CSeg(self.sc, list(self.LEVELS), "All", self._lvl, h=34))
+        self.add_head(CButtons(self.sc, [Pill("Select shown", self._select_shown, h=34)]))
         self.cards, self.ids = [], []
-        self._paint_levels()
+        self._job = None
 
     def set_query(self, q):
         self.query = q.strip()
         self._schedule()
 
-    def set_level(self, k):
-        self.level = k
-        self._paint_levels()
+    def _lvl(self, v):
+        self.level = self.LEVELS.get(v, "all")
         self._schedule()
 
-    def _paint_levels(self):
-        for k, b in self.lv_btns.items():
-            b.kind = "primary" if k == self.level else "ghost"
-            b._paint()
-
     def _schedule(self):
-        if getattr(self, "_job", None):
+        if self._job:
             self.after_cancel(self._job)
-        self._job = self.after(220, self._rebuild)
+        self._job = self.after(180, self._rebuild)
 
     def _match(self, tw):
         q = self.query.lower()
@@ -4921,18 +6614,21 @@ class SearchPage(Page):
         self._job = None
         for c in self.cards:
             self.app.unregister_card(c.tw["id"], c)
-            c.destroy()
+        self.sc.clear()
         self.cards, self.ids = [], []
         hits = [t for t in ORDER if TWEAKS[t]["cat"] != "tools" and self._match(TWEAKS[t])]
-        for tid in hits[:80]:
-            card = TweakCard(self.area.inner, self.app, TWEAKS[tid])
-            card.pack(fill="x", pady=(0, px(8)), padx=(0, px(10)))
+        for tid in hits[:60]:
+            card = self.sc.add(TweakCard(self.sc, TWEAKS[tid]), bottom=10)
             self.app.register_card(tid, card)
             self.cards.append(card)
             self.ids.append(tid)
-        self.count.configure(text=f"{len(hits)} result{'s' if len(hits) != 1 else ''}" +
-                             (f" for “{self.query}”" if self.query else ""))
-        self.area.to_top()
+        if not hits:
+            self.sc.add_text("No tweak matches that search.", font=self.app.c_body, fill=MUTED)
+        self.count.set(f"{len(hits)} result{'s' if len(hits) != 1 else ''}" +
+                       (f" for “{self.query}”" if self.query else ""))
+        self.sc.relayout()
+        self.sc.to_top()
+        self.sc.intro(stagger=0.02, dist=18, dur=0.4)
 
     def _select_shown(self):
         n = 0
@@ -4947,24 +6643,24 @@ class SearchPage(Page):
             self._rebuild()
 
 
+# ---------------------------------------------------------------------------------------------- system tools
 class SystemPage(Page):
+    """Tabs sit on the galaxy header; each tab's content is a fixed panel (its tables and text boxes scroll
+    themselves), so nothing big ever moves while you scroll."""
     TABS = (("analysis", "Analysis"), ("procs", "Processes"), ("services", "Services"), ("bench", "Benchmark"),
             ("repair", "Repair"), ("history", "History"))
+    TOP = 182
 
-    def __init__(self, parent, app):
-        super().__init__(parent, app, "System Tools",
-                         "Deep analysis, process / service managers, real benchmarks, Windows repair tools and "
-                         "the history of every change.")
-        bar = tk.Frame(self, bg=BG)
-        bar.pack(fill="x", padx=px(34), pady=(0, px(12)))
-        self.btns, self.tabs, self.cur = {}, {}, None
-        for key, label in self.TABS:
-            b = Btn(bar, app, label, lambda k=key: self.show_tab(k), kind="ghost", height=32)
-            b.pack(side="left", padx=(0, px(6)))
-            self.btns[key] = b
-        self.body = tk.Frame(self, bg=BG)
-        self.body.pack(fill="both", expand=True, padx=px(34), pady=(0, px(18)))
-        self.tabs["repair"] = RepairTab(self.body, app)
+    def __init__(self, master, app):
+        super().__init__(master, app, "System Tools",
+                         "Deep analysis, process / service managers, real benchmarks, Windows repair tools and the "
+                         "history of every change.", seed=71, stars=70)
+        self.names = {n: k for k, n in self.TABS}
+        self.seg = self.sc.add_float(CSeg(self.sc, [n for _, n in self.TABS], "Analysis",
+                                          lambda v: self.show_tab(self.names[v]), h=38))
+        self.sc.on_layout.append(lambda W, H: (self.seg.size(0), self.seg.moveto(self.sc.padl, px(128))))
+        self.tabs, self.cur = {}, None
+        self.tabs["repair"] = RepairTab(self.cv, app)
         self.job = self.tabs["repair"].job
         self.show_tab("analysis")
 
@@ -4973,15 +6669,21 @@ class SystemPage(Page):
             return
         if key not in self.tabs:
             self.tabs[key] = {"analysis": AnalysisTab, "procs": ProcessesTab, "services": ServicesTab,
-                              "bench": BenchmarkTab, "history": HistoryTab}[key](self.body, self.app)
+                              "bench": BenchmarkTab, "history": HistoryTab}[key](self.cv, self.app)
         if self.cur:
-            self.tabs[self.cur].pack_forget()
-        self.tabs[key].pack(fill="both", expand=True)
+            self.tabs[self.cur].place_forget()
+        t = self.tabs[key]
+        t.tk.call("place", t._w, "-x", px(36), "-y", px(self.TOP), "-relwidth", 1.0, "-width", -px(66),
+                  "-relheight", 1.0, "-height", -px(self.TOP + 18))
         self.cur = key
-        for k, b in self.btns.items():
-            b.kind = "primary" if k == key else "ghost"
-            b._paint()
+        if self.seg.value != dict(self.TABS)[key]:
+            self.seg.set(dict(self.TABS)[key])
         self.tabs[key].on_show()
+
+    def frame(self, now, dt):
+        super().frame(now, dt)
+        if self.cur == "repair":
+            self.tabs["repair"].sc.fx.frame(now, dt)
 
     def on_show(self):
         if self.cur:
@@ -4993,14 +6695,14 @@ class SystemPage(Page):
                 tab.on_status(st)
 
 
-class _Tab(tk.Frame if tk else object):
+class _Tab(ctk.CTkFrame):
     def __init__(self, parent, app):
-        super().__init__(parent, bg=BG)
+        super().__init__(parent, fg_color=BG, corner_radius=0)
         self.app = app
 
     def toolbar(self):
-        f = tk.Frame(self, bg=BG)
-        f.pack(fill="x", pady=(0, px(10)))
+        f = ctk.CTkFrame(self, fg_color="transparent")
+        f.pack(fill="x", pady=(0, 12))
         return f
 
     def on_show(self):
@@ -5011,13 +6713,13 @@ class AnalysisTab(_Tab):
     def __init__(self, parent, app):
         super().__init__(parent, app)
         tb = self.toolbar()
-        self.run_btn = Btn(tb, app, "Run deep analysis", self.run, kind="primary", height=34, icon="")
+        self.run_btn = button(tb, "⌕  Run deep analysis", self.run, "primary", height=38)
         self.run_btn.pack(side="left")
-        self.status = tk.Label(tb, text="Reads hardware, drivers, disks, network, memory and processes. Changes "
-                                        "nothing.", bg=BG, fg=MUTED, font=app.f_small)
-        self.status.pack(side="left", padx=px(12))
-        box, self.t = dark_text(self, app, height=24)
-        box.pack(fill="both", expand=True)
+        self.status = label(tb, "Reads hardware, drivers, disks, network, memory and processes. Changes nothing.",
+                            app.f_small, MUTED)
+        self.status.pack(side="left", padx=14)
+        self.tb = rich_text(self, app, height=600)
+        self.tb.pack(fill="both", expand=True)
         self.data = None
         self._btns = []
 
@@ -5027,45 +6729,50 @@ class AnalysisTab(_Tab):
 
     def run(self):
         self._running = True
-        self.run_btn.set_enabled(False)
-        self.status.configure(text="Analyzing… (about 5-15 seconds)", fg=ACCENT)
+        self.run_btn.configure(state="disabled")
+        self.status.configure(text="Analyzing… (about 5-15 seconds)", text_color=ACCENT_H)
+        text_put(self.tb, [("Scanning this PC…\n", "dim")])
         self.app.bg(run_analysis, self._done)
 
     def _done(self, data):
         self._running = False
-        self.run_btn.set_enabled(True)
+        self.run_btn.configure(state="normal")
         if isinstance(data, Exception):
-            self.status.configure(text=f"Analysis failed: {data}", fg=BAD)
+            self.status.configure(text=f"Analysis failed: {data}", text_color=BAD)
             return
         self.data = data
         self.status.configure(text=time.strftime("Last run %H:%M:%S") +
-                              (f"  ·  {data['err']}" if data.get("err") else ""), fg=MUTED)
+                              (f"  ·  {data['err']}" if data.get("err") else ""), text_color=MUTED)
         self.app.on_hw_ready()
         self.render()
 
     def render(self):
-        d, t, app = self.data, self.t, self.app
+        d, app = self.data, self.app
+        t = self.tb._textbox
         deep, fast = d["deep"] or {}, hw_fast()
         for b in self._btns:
-            b.destroy()
+            _safe(b.destroy)
         self._btns = []
-        t.configure(state="normal")
+        self.tb.configure(state="normal")
         t.delete("1.0", "end")
-        kv = lambda k, v: (t.insert("end", f"{k:<22}", "k"), t.insert("end", f"{v}\n", "v"))
-        sec = lambda s: t.insert("end", s.upper() + "\n", "sec")
-        # findings first
-        findings = build_findings(d, self.app.applied)
+
+        def kv(k, v):
+            t.insert("end", f"{k:<24}", "k")
+            t.insert("end", f"{v}\n", "v")
+
+        def sec(s):
+            t.insert("end", s.upper() + "\n", "sec")
         sec("Findings")
         icon = {"bad": "✖", "warn": "⚠", "info": "ℹ", "ok": "✔"}
-        for f in findings:
-            t.insert("end", f" {icon[f['sev']]}  ", f["sev"])
+        for f in build_findings(d, app.applied):
+            t.insert("end", f" {icon[f['sev']]}  ", f["sev"] if f["sev"] != "info" else "info")
             t.insert("end", f["title"], "b")
             fix = f.get("fix")
             ftw = get_tweak(fix) if fix else None
-            if ftw and compat(ftw)[0] and (fix not in self.app.applied or ftw.get("oneshot")):
+            if ftw and compat(ftw)[0] and (fix not in app.applied or ftw.get("oneshot")):
                 t.insert("end", "   ")
-                b = Btn(t, app, "Select fix" if fix not in self.app.selected else "Selected", lambda x=fix: self._fix(x),
-                        kind="ghost", bg="#0a1018", height=24)
+                b = button(t, "Select fix" if fix not in app.selected else "Selected ✔",
+                           lambda x=fix: self._fix(x), "ghost", bg=INSET, height=26, font=app.f_small)
                 t.window_create("end", window=b)
                 self._btns.append(b)
             t.insert("end", "\n")
@@ -5077,22 +6784,19 @@ class AnalysisTab(_Tab):
         kv("Cores / threads", f"{cpu.get('cores', '?')} / {cpu.get('threads', '?')}  ·  max "
                               f"{cpu.get('mhz', '?')} MHz  ·  "
                               f"{ {0: 'x86', 9: 'x64', 12: 'ARM64'}.get(cpu.get('arch'), cpu.get('arch'))}")
-        board = deep.get("board") or {}
-        bios = deep.get("bios") or {}
+        board, bios = deep.get("board") or {}, deep.get("bios") or {}
         kv("Motherboard", f"{board.get('maker', '?')} {board.get('model', '')}".strip())
         kv("BIOS", f"{bios.get('ver', '?')} ({bios.get('date', '?')})")
         osd = deep.get("os") or {}
         kv("Windows", f"{osd.get('caption', '?')}  ·  build {osd.get('build', fast['build'])}  ·  "
                       f"{osd.get('arch', '')}")
         kv("Device type", "Laptop / portable" if hw_is_laptop() else "Desktop")
-        plan = (deep.get("plan") or "").split(":")[-1].strip()
-        kv("Power plan", plan or "?")
+        kv("Power plan", (deep.get("plan") or "").split(":")[-1].strip() or "?")
         kv("Virtualization", f"firmware {'on' if cpu.get('virt') else 'off/unknown'}  ·  hypervisor "
                              f"{'running' if (deep.get('cs') or {}).get('hyperv') else 'not running'}  ·  VBS "
                              f"{ {'0': 'off', '1': 'enabled, not running', '2': 'running'}.get(str(deep.get('vbs')), '?')}")
         sec("\nCPU")
-        tc = d["top_cpu"]
-        kv("Busiest processes", ", ".join(f"{p['name']} {p['cpu']:.1f}%" for p in tc[:5]) or "-")
+        kv("Busiest processes", ", ".join(f"{p['name']} {p['cpu']:.1f}%" for p in d["top_cpu"][:5]) or "-")
         kv("Processes", f"{d['n_proc']}  ({sum(1 for p in d['procs'] if p['name'].lower() == 'svchost.exe')} "
                         f"svchost.exe)")
         sec("\nMemory")
@@ -5108,16 +6812,15 @@ class AnalysisTab(_Tab):
         kv("Biggest users", ", ".join(f"{p['name']} {fmt_bytes(p['priv'])}" for p in d["top_ram"][:6]))
         sec("\nGPU")
         for g in _as_list(deep.get("gpus")):
-            kv(str(g.get("name"))[:22], f"driver {g.get('driver', '?')} ({g.get('date', '?')})  ·  "
+            kv(str(g.get("name"))[:24], f"driver {g.get('driver', '?')} ({g.get('date', '?')})  ·  "
                                         f"{g.get('w') or '?'}x{g.get('h') or '?'} @ {g.get('hz') or '?'} Hz")
         if d.get("gpu3d") is not None:
             kv("3D load right now", f"{d['gpu3d']:.1f} %")
         sec("\nStorage")
         dk = hw_disks()
         for disk in _as_list(deep.get("disks")):
-            kv(str(disk.get("name"))[:22], f"{disk.get('media')}  ·  {disk.get('bus')}  ·  "
-                                           f"{fmt_bytes(int(disk.get('size') or 0))}  ·  health "
-                                           f"{disk.get('health')}")
+            kv(str(disk.get("name"))[:24], f"{disk.get('media')}  ·  {disk.get('bus')}  ·  "
+                                           f"{fmt_bytes(int(disk.get('size') or 0))}  ·  health {disk.get('health')}")
         for v in _as_list(deep.get("vols")):
             if v.get("size"):
                 kv(f"Drive {v.get('letter')}:", f"{fmt_bytes(int(v.get('free') or 0))} free of "
@@ -5128,17 +6831,16 @@ class AnalysisTab(_Tab):
             kv("Windows drive", dk[0])
         sec("\nNetwork")
         for n in _as_list(deep.get("nics")):
-            kv(str(n.get("name"))[:22], f"{n.get('status')}  ·  {n.get('speed') or ''}  ·  "
-                                        f"{n.get('desc')}")
+            kv(str(n.get("name"))[:24], f"{n.get('status')}  ·  {n.get('speed') or ''}  ·  {n.get('desc')}")
         for x in _as_list(deep.get("dns")):
-            kv("DNS " + str(x.get("alias"))[:18], ", ".join(_as_list(x.get("servers"))))
+            kv("DNS " + str(x.get("alias"))[:20], ", ".join(_as_list(x.get("servers"))))
         kv("Gateway", ", ".join(_as_list(deep.get("gw"))) or "-")
         sec("\nSecurity (reported, never changed)")
         av = deep.get("av") or {}
         kv("Defender real-time", {True: "on", False: "OFF"}.get(av.get("rt"), "unknown / other antivirus"))
         kv("Firewall", ", ".join(f"{x.get('n')} {'on' if x.get('on') else 'OFF'}" for x in _as_list(deep.get("fw")))
            or "unknown")
-        t.configure(state="disabled")
+        self.tb.configure(state="disabled")
 
     def _fix(self, tid):
         self.app.set_selected(tid, True)
@@ -5146,34 +6848,25 @@ class AnalysisTab(_Tab):
         self.render()
 
 
-PROTECTED_PROCS = {"system", "idle", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe",
-                   "services.exe", "lsass.exe", "lsaiso.exe", "svchost.exe", "dwm.exe", "fontdrvhost.exe",
-                   "memory compression", "secure system", "msmpeng.exe", "securityhealthservice.exe", "nissrv.exe",
-                   "easyanticheat.exe", "easyanticheat_eos.exe", "beservice.exe", "vgc.exe", "audiodg.exe",
-                   "sihost.exe", "ctfmon.exe", "explorer.exe", "spoolsv.exe", "wudfhost.exe", "conhost.exe"}
-
-
 class ProcessesTab(_Tab):
     def __init__(self, parent, app):
         super().__init__(parent, app)
         tb = self.toolbar()
-        Btn(tb, app, "Refresh", self.refresh, kind="ghost", height=32, icon="").pack(side="left")
-        self.group = Toggle(tb, app, value=True, bg=BG, command=lambda v: self.render())
-        self.group.pack(side="left", padx=(px(14), px(6)))
-        tk.Label(tb, text="Group by name", bg=BG, fg=TEXT, font=app.f_body).pack(side="left")
-        self.end_btn = Btn(tb, app, "End process", self._end, kind="danger", height=32)
-        self.end_btn.pack(side="right")
-        self.summary = tk.Label(tb, text="", bg=BG, fg=MUTED, font=app.f_small)
-        self.summary.pack(side="right", padx=px(12))
-        wrap, self.tv = make_tree(self, app, [("name", "Process"), ("count", "Count"), ("cpu", "CPU"),
-                                              ("ws", "Memory (working set)"), ("priv", "Private bytes"),
-                                              ("pid", "PID")], [260, 60, 70, 150, 130, 80], height=18)
-        wrap.pack(fill="both", expand=True)
-        tk.Label(self, text="CPU is measured over 1 second. Private bytes = memory only this process uses. Windows "
-                            "core, security and anti-cheat processes cannot be ended from here.",
-                 bg=BG, fg=DIM, font=app.f_small, anchor="w").pack(fill="x", pady=(px(6), 0))
-        self.rows = []
-        self._busy = False
+        button(tb, "↻  Refresh", self.refresh, "ghost", height=36).pack(side="left")
+        self.group = switch(tb, app, True, lambda: self.render(), text="  Group by name", bg=BG)
+        self.group.pack(side="left", padx=(16, 0))
+        button(tb, "End process", self._end, "danger", height=36).pack(side="right")
+        self.summary = label(tb, "", app.f_small, MUTED)
+        self.summary.pack(side="right", padx=14)
+        self.table = DataTable(self, app, [("name", "Process", 3.0), ("count", "Count", 0.8), ("cpu", "CPU", 0.9),
+                                           ("ws", "Memory", 1.3), ("priv", "Private", 1.3), ("pid", "PID", 0.9)],
+                               height=520)
+        self.table.sort_col, self.table.sort_rev = "priv", True
+        self.table.empty_text = "Measuring processes…"
+        self.table.pack(fill="both", expand=True)
+        label(self, "CPU is measured over 1 second. Private = memory only this process uses. Windows core, security "
+                    "and anti-cheat processes cannot be ended from here.", app.f_small, DIM).pack(fill="x", pady=(8, 0))
+        self.rows, self._busy = [], False
 
     def on_show(self):
         self.refresh()
@@ -5185,7 +6878,7 @@ class ProcessesTab(_Tab):
         self._auto_job = self.after(5000, self._auto_tick)
 
     def _auto_tick(self):
-        if self.winfo_ismapped() and self.app.root.state() != "withdrawn":
+        if self.winfo_ismapped() and self.app.root.state() not in ("withdrawn", "iconic"):
             self.refresh()
         self._auto()
 
@@ -5197,21 +6890,15 @@ class ProcessesTab(_Tab):
 
     def _done(self, rows):
         self._busy = False
-        if isinstance(rows, Exception):
-            return
-        self.rows = rows
-        self.render()
+        if not isinstance(rows, Exception):
+            self.rows = rows
+            self.render()
 
     def render(self):
-        tv = self.tv
-        sel = tv.selection()
-        sel_name = tv.set(sel[0], "name") if sel else None
-        tv.delete(*tv.get_children(""))
         rows = self.rows
-        tot_ws = sum(r["ws"] for r in rows)
-        self.summary.configure(text=f"{len(rows)} processes  ·  {fmt_bytes(tot_ws)} working set  ·  "
-                                    f"CPU {sum(r['cpu'] for r in rows):.0f}%")
-        if self.group.value:
+        self.summary.configure(text=f"{len(rows)} processes  ·  {fmt_bytes(sum(r['ws'] for r in rows))} working "
+                                    f"set  ·  CPU {sum(r['cpu'] for r in rows):.0f}%")
+        if self.group.get():
             agg = {}
             for r in rows:
                 a = agg.setdefault(r["name"], {"name": r["name"], "count": 0, "cpu": 0.0, "ws": 0, "priv": 0,
@@ -5220,29 +6907,31 @@ class ProcessesTab(_Tab):
                 a["cpu"] += r["cpu"]
                 a["ws"] += r["ws"]
                 a["priv"] += r["priv"]
-            data = sorted(agg.values(), key=lambda a: -a["priv"])
+            data = list(agg.values())
         else:
-            data = sorted(({**r, "count": 1} for r in rows), key=lambda a: -a["priv"])
+            data = [{**r, "count": 1} for r in rows]
+        out = []
         for a in data:
-            tag = ("dim",) if a["name"].lower() in PROTECTED_PROCS else ()
-            iid = tv.insert("", "end", values=(a["name"], a["count"], f"{a['cpu']:.1f} %", fmt_bytes(a["ws"]),
-                                               fmt_bytes(a["priv"]), a["pid"] if a["count"] == 1 else "-"), tags=tag)
-            if a["name"] == sel_name:
-                tv.selection_set(iid)
+            pid = a["pid"] if a["count"] == 1 else "-"
+            out.append({"id": a["name"] if self.group.get() else a["pid"],
+                        "vals": [a["name"], a["count"], f"{a['cpu']:.1f} %", fmt_bytes(a["ws"]), fmt_bytes(a["priv"]),
+                                 pid],
+                        "sort": [a["name"], a["count"], a["cpu"], a["ws"], a["priv"], a["pid"]],
+                        "tag": "dim" if a["name"].lower() in PROTECTED_PROCS else None})
+        self.table.set_rows(out)
 
     def _end(self):
-        sel = self.tv.selection()
-        if not sel:
+        r = self.table.selected()
+        if not r:
             self.app.toast("Select a process first.", "warn")
             return
-        name, pid = self.tv.set(sel[0], "name"), self.tv.set(sel[0], "pid")
+        name, cnt, pid = r["vals"][0], r["vals"][1], str(r["vals"][5])
         if name.lower() in PROTECTED_PROCS or name.lower() == FN_EXE.lower() or str(os.getpid()) == pid:
             self.app.toast(f"{name} is protected (Windows core, security, anti-cheat or the game).", "err")
             return
-        cnt = self.tv.set(sel[0], "count")
         what = f"all {cnt} '{name}' processes" if pid == "-" else f"'{name}' (PID {pid})"
-        if not messagebox.askyesno(APP_NAME, f"End {what}?\n\nUnsaved work in that program is lost.",
-                                   parent=self.app.root):
+        if not ask(self.app, "End process?", f"End {what}? Unsaved work in that program is lost.", "End process",
+                   danger=True):
             return
         cmd = ["taskkill", "/F", "/IM", name] if pid == "-" else ["taskkill", "/F", "/PID", str(int(pid))]
 
@@ -5254,56 +6943,46 @@ class ProcessesTab(_Tab):
         self.app.bg(lambda: run(cmd, timeout=30), done)
 
 
-def make_svc_tweak(tid):
-    parts = tid.split("|")
-    if len(parts) != 3 or parts[2] not in ("3", "4") or not re.fullmatch(r"[\w.\- ]{1,80}", parts[1]):
-        return None
-    name, target = parts[1], int(parts[2])
-    if svc_protected(name):
-        return None
-    return dict(id=tid, cat="services", title=f"Service {name} → {SVC_START_TXT[target]}",
-                desc=f"Sets the startup type of the '{name}' service to {SVC_START_TXT[target]} and stops it.",
-                ops=[SVC(name, target)], tags=(), level="advanced", reboot=False, rec=False, warn=None,
-                oneshot=False)
-
-
 class ServicesTab(_Tab):
     def __init__(self, parent, app):
         super().__init__(parent, app)
         tb = self.toolbar()
-        self.q = tk.StringVar()
-        e = tk.Entry(tb, textvariable=self.q, bg=CARD, fg=TEXT, insertbackground=TEXT, relief="flat",
-                     font=app.f_body, highlightthickness=1, highlightbackground=BORDER, highlightcolor=BORDER_SEL,
-                     width=28)
-        e.pack(side="left", ipady=px(5))
-        self.q.trace_add("write", lambda *a: self.render())
-        self.running = Toggle(tb, app, value=False, bg=BG, command=lambda v: self.render())
-        self.running.pack(side="left", padx=(px(14), px(6)))
-        tk.Label(tb, text="Running only", bg=BG, fg=TEXT, font=app.f_body).pack(side="left")
-        Btn(tb, app, "Refresh", self.refresh, kind="ghost", height=32, icon="").pack(side="left", padx=px(12))
-        Btn(tb, app, "Open Windows Services", lambda: os.startfile("services.msc"), kind="ghost",
-            height=32).pack(side="right")
-        wrap, self.tv = make_tree(self, app, [("name", "Service"), ("display", "Display name"), ("start", "Startup"),
-                                              ("state", "Status"), ("kind", "Safety")],
-                                  [170, 330, 110, 90, 130], height=16)
-        wrap.pack(fill="both", expand=True)
-        self.tv.bind("<<TreeviewSelect>>", lambda e: self._sel())
-        bb = tk.Frame(self, bg=BG)
-        bb.pack(fill="x", pady=(px(8), 0))
-        self.info = tk.Label(bb, text="Select a service.", bg=BG, fg=MUTED, font=app.f_small, anchor="w",
-                             justify="left")
+        self.q = ctk.CTkEntry(tb, placeholder_text="Filter services…", width=240, height=36, corner_radius=18,
+                              fg_color="#150d2a", border_color=BORDER, border_width=1, text_color=TEXT,
+                              placeholder_text_color=DIM, font=app.f_body, bg_color=BG)
+        self.q.pack(side="left")
+        self.q.bind("<KeyRelease>", lambda e: self._filter_soon())
+        self.running = switch(tb, app, False, lambda: self.render(), text="  Running only", bg=BG)
+        self.running.pack(side="left", padx=(16, 0))
+        button(tb, "↻  Refresh", self.refresh, "ghost", height=36).pack(side="left", padx=12)
+        button(tb, "Open Windows Services", lambda: _safe(lambda: os.startfile("services.msc")), "ghost",
+               height=36).pack(side="right")
+        self.table = DataTable(self, app, [("name", "Service", 1.6), ("display", "Display name", 3.0),
+                                           ("start", "Startup", 1.1), ("state", "Status", 0.9),
+                                           ("kind", "Safety", 1.2)], height=480, on_select=lambda r: self._sel())
+        self.table.empty_text = "Loading services…"
+        self.table.pack(fill="both", expand=True)
+        bb = ctk.CTkFrame(self, fg_color="transparent")
+        bb.pack(fill="x", pady=(10, 0))
+        self.info = label(bb, "", app.f_small, MUTED, wrap=560)
         self.info.pack(side="left", fill="x", expand=True)
-        self.b_dis = Btn(bb, app, "Disable", lambda: self._set(4), kind="danger", height=32)
+        self.b_dis = button(bb, "Disable", lambda: self._set(4), "danger", height=36)
         self.b_dis.pack(side="right")
-        self.b_man = Btn(bb, app, "Set to Manual", lambda: self._set(3), kind="ghost", height=32)
-        self.b_man.pack(side="right", padx=(0, px(8)))
+        self.b_man = button(bb, "Set to Manual", lambda: self._set(3), "ghost", height=36)
+        self.b_man.pack(side="right", padx=(0, 8))
         self.catalog = {}
         for tid in ORDER:
             for op in TWEAKS[tid]["ops"]:
                 if op[0] == "svc":
                     self.catalog.setdefault(op[1].lower(), TWEAKS[tid]["title"])
         self.rows = []
+        self._fjob = None
         self._sel()
+
+    def _filter_soon(self):
+        if self._fjob:
+            self.after_cancel(self._fjob)
+        self._fjob = self.after(150, self.render)
 
     def on_show(self):
         if not self.rows:
@@ -5321,7 +7000,7 @@ class ServicesTab(_Tab):
 
     def _done(self, rows):
         if isinstance(rows, Exception):
-            self.info.configure(text=f"Could not list services: {rows}", fg=BAD)
+            self.info.configure(text=f"Could not list services: {rows}", text_color=BAD)
             return
         self.rows = rows
         self.render()
@@ -5334,59 +7013,59 @@ class ServicesTab(_Tab):
         return "Other (advanced)"
 
     def render(self):
-        tv = self.tv
-        tv.delete(*tv.get_children(""))
+        self._fjob = None
         q = self.q.get().strip().lower()
-        for r in sorted(self.rows, key=lambda r: r["display"].lower()):
-            if self.running.value and r["state"] != "Running":
+        applied = " ".join(self.app.applied)
+        out = []
+        for r in self.rows:
+            if self.running.get() and r["state"] != "Running":
                 continue
             if q and q not in r["name"].lower() and q not in r["display"].lower():
                 continue
             k = self._kind(r)
             start = SVC_START_TXT.get(r["start"], "?") + (" (delayed)" if r["delayed"] and r["start"] == 2 else "")
-            tag = ("dim",) if k == "Protected" else ("ok",) if f"svc|{r['name']}|" in " ".join(self.app.applied) \
-                else ()
-            tv.insert("", "end", iid=r["name"], values=(r["name"], r["display"], start, r["state"], k), tags=tag)
+            out.append({"id": r["name"], "vals": [r["name"], r["display"], start, r["state"], k],
+                        "tag": "dim" if k == "Protected" else "ok" if f"svc|{r['name']}|" in applied else None})
+        out.sort(key=lambda x: x["vals"][1].lower())
+        self.table.set_rows(out)
         self._sel()
 
     def _sel(self):
-        sel = self.tv.selection()
-        if not sel:
-            self.info.configure(text="Select a service. Protected services (Windows core, networking, audio, "
-                                     "security, updates, anti-cheat) can't be changed here.", fg=MUTED)
-            self.b_man.set_enabled(False)
-            self.b_dis.set_enabled(False)
+        r0 = self.table.selected()
+        if not r0:
+            self.info.configure(text="Select a service. Protected services (Windows core, networking, audio, security, "
+                                     "updates, anti-cheat) can't be changed here.", text_color=MUTED)
+            self.b_man.configure(state="disabled")
+            self.b_dis.configure(state="disabled")
             return
-        name = sel[0]
-        r = next((x for x in self.rows if x["name"] == name), None)
+        r = next((x for x in self.rows if x["name"] == r0["id"]), None)
         if not r:
             return
         k = self._kind(r)
         txt = f"{r['display']}  ·  {k}"
-        if name.lower() in self.catalog:
-            txt += f"  ·  part of tweak: {self.catalog[name.lower()]}"
-        self.info.configure(text=txt, fg=BAD if k == "Protected" else TEXT)
+        if r["name"].lower() in self.catalog:
+            txt += f"  ·  part of tweak: {self.catalog[r['name'].lower()]}"
+        self.info.configure(text=txt, text_color=BAD if k == "Protected" else TEXT)
         can = k != "Protected"
-        self.b_man.set_enabled(can and (r["start"] or 0) < 3)
-        self.b_dis.set_enabled(can and (r["start"] or 0) < 4)
+        self.b_man.configure(state="normal" if can and (r["start"] or 0) < 3 else "disabled")
+        self.b_dis.configure(state="normal" if can and (r["start"] or 0) < 4 else "disabled")
 
     def _set(self, target):
-        sel = self.tv.selection()
-        if not sel:
+        r0 = self.table.selected()
+        if not r0:
             return
-        name = sel[0]
+        name = r0["id"]
         tid = f"svc|{name}|{target}"
-        tw = make_svc_tweak(tid)
-        if not tw:
+        if not make_svc_tweak(tid):
             self.app.toast("This service can't be changed.", "err")
             return
         r = next((x for x in self.rows if x["name"] == name), {})
-        msg = (f"Set '{r.get('display', name)}' to {SVC_START_TXT[target]}?\n\n"
-               f"The current startup type is saved and you can undo it from Restore.")
+        msg = (f"Set '{r.get('display', name)}' to {SVC_START_TXT[target]}? The current startup type is saved and you "
+               f"can undo it from Restore.")
         if self._kind(r).startswith("Other"):
             msg += ("\n\nADVANCED: this service isn't in the curated list. Only continue if you know what it does - "
                     "some programs or devices may stop working until you revert it.")
-        if not messagebox.askyesno(APP_NAME, msg, parent=self.app.root, icon="warning"):
+        if not ask(self.app, "Change service?", msg, "Change it", danger=target == 4):
             return
 
         def done(res):
@@ -5401,103 +7080,94 @@ class BenchmarkTab(_Tab):
     def __init__(self, parent, app):
         super().__init__(parent, app)
         tb = self.toolbar()
-        self.dur = 30
-        self.dbtn = {}
-        tk.Label(tb, text="Duration", bg=BG, fg=MUTED, font=app.f_small).pack(side="left", padx=(0, px(8)))
-        for s in (15, 30, 60):
-            b = Btn(tb, app, f"{s} s", lambda s=s: self._set_dur(s), kind="ghost", height=30)
-            b.pack(side="left", padx=(0, px(6)))
-            self.dbtn[s] = b
-        self.run_btn = Btn(tb, app, "Run benchmark", self.run, kind="primary", height=34, icon="")
-        self.run_btn.pack(side="left", padx=(px(10), 0))
-        self.prog = tk.Label(tb, text="", bg=BG, fg=ACCENT, font=app.f_small)
-        self.prog.pack(side="left", padx=px(12))
-        tk.Label(self, text="Leave the PC idle while it runs (close games and downloads). Everything shown is measured "
-                            "on this PC - nothing is estimated. Frame times need a capture tool such as PresentMon, so "
-                            "they are not measured here. Run once before and once after applying (and restarting) to "
-                            "compare.", bg=BG, fg=DIM, font=app.f_small, anchor="w", justify="left",
-                 wraplength=px(860)).pack(fill="x", pady=(0, px(8)))
-        top = tk.Frame(self, bg=BG)
-        top.pack(fill="both", expand=True)
-        wrap, self.tv = make_tree(top, app, [("when", "When"), ("label", "Label"), ("applied", "Tweaks"),
-                                             ("procs", "Processes"), ("cpu", "CPU"), ("dpc", "DPC"),
-                                             ("ram", "RAM"), ("ping", "Ping")],
-                                  [140, 150, 60, 80, 70, 70, 90, 120], height=6)
-        wrap.pack(fill="x")
-        self.tv.bind("<<TreeviewSelect>>", lambda e: self.compare())
-        bb = tk.Frame(top, bg=BG)
-        bb.pack(fill="x", pady=px(6))
-        Btn(bb, app, "Set as baseline", self._baseline, kind="ghost", height=30).pack(side="left")
-        Btn(bb, app, "Delete run", self._delete, kind="ghost", height=30).pack(side="left", padx=px(8))
-        box, self.t = dark_text(top, app, height=14)
-        box.pack(fill="both", expand=True)
+        label(tb, "Duration", app.f_small, MUTED).pack(side="left", padx=(0, 8))
+        self.durseg = ctk.CTkSegmentedButton(tb, values=["15 s", "30 s", "60 s"], height=36, corner_radius=18,
+                                             fg_color="#1a1130", selected_color=VIOLET, selected_hover_color="#a463ff",
+                                             unselected_color="#1a1130", unselected_hover_color="#2b1a4f",
+                                             text_color=TEXT, font=app.f_small, bg_color=BG)
+        self.durseg.set("30 s")
+        self.durseg.pack(side="left")
+        self.run_btn = button(tb, "▶  Run benchmark", self.run, "primary", height=38)
+        self.run_btn.pack(side="left", padx=(12, 0))
+        self.prog = label(tb, "", app.f_small, ACCENT_H)
+        self.prog.pack(side="left", padx=12)
+        label(self, "Leave the PC idle while it runs (close games and downloads). Everything shown is measured on this "
+                    "PC - nothing is estimated. Frame times need a capture tool such as PresentMon, so they are not "
+                    "measured here. Run once before and once after applying (and restarting) to compare.",
+              app.f_small, DIM, wrap=860).pack(fill="x", pady=(0, 10))
+        self.table = DataTable(self, app, [("when", "When", 1.4), ("label", "Label", 1.8), ("applied", "Tweaks", 0.7),
+                                           ("procs", "Processes", 0.9), ("cpu", "CPU", 0.8), ("dpc", "DPC", 0.8),
+                                           ("ram", "RAM", 1.0), ("ping", "Ping", 1.3)], height=230,
+                               on_select=lambda r: self.compare())
+        self.table.empty_text = "No runs yet."
+        self.table.pack(fill="x")
+        bb = ctk.CTkFrame(self, fg_color="transparent")
+        bb.pack(fill="x", pady=10)
+        button(bb, "★  Set as baseline", self._baseline, "ghost", height=34).pack(side="left")
+        button(bb, "Delete run", self._delete, "ghost", height=34).pack(side="left", padx=8)
+        self.tb = rich_text(self, app, height=340)
+        self.tb.pack(fill="both", expand=True)
         self.data = load_json(BENCH_FILE, {"runs": [], "baseline": None})
-        self._set_dur(30)
         self.render()
 
-    def _set_dur(self, s):
-        self.dur = s
-        for k, b in self.dbtn.items():
-            b.kind = "primary" if k == s else "ghost"
-            b._paint()
-
     def run(self):
-        self.run_btn.set_enabled(False)
-        self.prog.configure(text="Measuring… 0%")
+        self.run_btn.configure(state="disabled")
+        self.prog.configure(text="Measuring… 0%", text_color=ACCENT_H)
 
         def progress(f):
             self.app.link.q.put(("cb", lambda v: self.prog.configure(text=f"Measuring… {int(v * 100)}%"), f))
-        dur = self.dur
+        dur = int(self.durseg.get().split()[0])
+        self._dur = dur
         self.app.bg(lambda: run_benchmark(dur, progress), self._done)
 
     def _done(self, res):
-        self.run_btn.set_enabled(True)
+        self.run_btn.configure(state="normal")
         if isinstance(res, Exception):
-            self.prog.configure(text=f"Benchmark failed: {res}", fg=BAD)
+            self.prog.configure(text=f"Benchmark failed: {res}", text_color=BAD)
             return
-        self.prog.configure(text="Done.", fg=OK)
+        self.prog.configure(text="Done.", text_color=OK)
         n = len(self.app.applied)
         runs = self.data.setdefault("runs", [])
         rid = int(time.time())
         runs.append({"id": rid, "ts": time.time(), "label": f"Run {len(runs) + 1}" + (" (before tweaks)" if not n
                                                                                        else f" ({n} tweaks)"),
-                     "applied": n, "duration": self.dur, "m": res})
+                     "applied": n, "duration": self._dur, "m": res})
         if not self.data.get("baseline"):
             self.data["baseline"] = rid
         save_json(BENCH_FILE, self.data)
         self.render(select=rid)
 
     def render(self, select=None):
-        tv = self.tv
-        tv.delete(*tv.get_children(""))
         base = self.data.get("baseline")
+        out = []
         for r in self.data.get("runs", []):
             m = r["m"]
             p = (m.get("ping") or {}).get("Cloudflare") or {}
-            tv.insert("", "end", iid=str(r["id"]), values=(
-                time.strftime("%d %b %H:%M", time.localtime(r["ts"])),
-                r["label"] + ("  ★" if r["id"] == base else ""), r["applied"],
-                f"{m['procs']:.0f}" if m.get("procs") is not None else "-",
+            out.append({"id": str(r["id"]), "vals": [
+                time.strftime("%d %b %H:%M", time.localtime(r["ts"])), r["label"] + ("  ★" if r["id"] == base else ""),
+                r["applied"], f"{m['procs']:.0f}" if m.get("procs") is not None else "-",
                 f"{m['cpu_avg']:.1f}%" if m.get("cpu_avg") is not None else "-",
                 f"{m['dpc']:.2f}%" if m.get("dpc") is not None else "-",
                 fmt_bytes(m["ram"]) if m.get("ram") else "-",
-                f"{p['avg']:.0f} ms ±{p['jitter']:.0f}" if p.get("avg") is not None else "-"))
-        kids = tv.get_children("")
-        if select and str(select) in kids:
-            tv.selection_set(str(select))
-        elif kids:
-            tv.selection_set(kids[-1])
+                f"{p['avg']:.0f} ms ±{p['jitter']:.0f}" if p.get("avg") is not None else "-"],
+                "sort": [r["ts"], r["label"], r["applied"], m.get("procs") or 0, m.get("cpu_avg") or 0,
+                         m.get("dpc") or 0, m.get("ram") or 0, p.get("avg") or 0]})
+        self.table.set_rows(out)
+        if select is not None:
+            self.table.select(str(select), notify=False)
+        elif out:
+            self.table.select(out[-1]["id"], notify=False)
         self.compare()
 
     def _run(self, rid):
         return next((r for r in self.data.get("runs", []) if str(r["id"]) == str(rid)), None)
 
     def compare(self):
-        sel = self.tv.selection()
-        cur = self._run(sel[0]) if sel else None
+        sel = self.table.selected()
+        cur = self._run(sel["id"]) if sel else None
         base = self._run(self.data.get("baseline"))
         if not cur:
-            text_put(self.t, [("No runs yet. Press 'Run benchmark' to measure this PC.\n", "dim")])
+            text_put(self.tb, [("No runs yet. Press 'Run benchmark' to measure this PC.\n", "dim")])
             return
         P = [(f"{cur['label']}", "h"), (f"   measured {cur['duration']} s\n", "dim")]
         if base and base["id"] != cur["id"]:
@@ -5506,11 +7176,10 @@ class BenchmarkTab(_Tab):
             P.append(("(this is the baseline - run again after applying tweaks to compare)\n\n", "dim"))
         brows = {lbl: v for lbl, v, _, _ in bench_rows(base["m"])} if base and base["id"] != cur["id"] else {}
         for lbl, v, fmt, lower in bench_rows(cur["m"]):
+            P.append((f"{lbl:<34}", "k"))
             if v is None:
-                P.append((f"{lbl:<34}", "k"))
                 P.append(("not available" + (" (needs admin)" if "boot" in lbl else "") + "\n", "dim"))
                 continue
-            P.append((f"{lbl:<34}", "k"))
             P.append((f"{fmt(v):>14}", "v"))
             b = brows.get(lbl)
             if b is not None:
@@ -5524,21 +7193,21 @@ class BenchmarkTab(_Tab):
             P.append(("\n", "v"))
         P.append(("\nFrame times: not measured (needs PresentMon or CapFrameX while the game runs).\n", "dim"))
         P.append(("Differences under ~3% are within normal run-to-run noise.\n", "dim"))
-        text_put(self.t, P)
+        text_put(self.tb, P)
 
     def _baseline(self):
-        sel = self.tv.selection()
+        sel = self.table.selected()
         if sel:
-            self.data["baseline"] = int(sel[0])
+            self.data["baseline"] = int(sel["id"])
             save_json(BENCH_FILE, self.data)
-            self.render(select=sel[0])
+            self.render(select=sel["id"])
 
     def _delete(self):
-        sel = self.tv.selection()
+        sel = self.table.selected()
         if not sel:
             return
-        self.data["runs"] = [r for r in self.data.get("runs", []) if str(r["id"]) != sel[0]]
-        if str(self.data.get("baseline")) == sel[0]:
+        self.data["runs"] = [r for r in self.data.get("runs", []) if str(r["id"]) != sel["id"]]
+        if str(self.data.get("baseline")) == sel["id"]:
             self.data["baseline"] = self.data["runs"][0]["id"] if self.data["runs"] else None
         save_json(BENCH_FILE, self.data)
         self.render()
@@ -5547,41 +7216,18 @@ class BenchmarkTab(_Tab):
 class RepairTab(_Tab):
     def __init__(self, parent, app):
         super().__init__(parent, app)
-        area = ScrollArea(self, app)
-        area.pack(fill="both", expand=True)
+        self.sc = Scroller(self, app, header=0, padx=(0, 18), sky=False)
+        self.sc.pack(fill="both", expand=True)
         for tid in [t for t in ORDER if TWEAKS[t]["cat"] == "tools"]:
             tw = TWEAKS[tid]
-            card = HoverCard(area.inner, app)
-            card.pack(fill="x", pady=(0, px(6)), padx=(0, px(10)))
-            b = Btn(card, app, "Run", lambda t=tid: self.run(t), kind="ghost", bg=CARD, height=30)
-            b.pack(side="right", padx=px(14))
-            info = tk.Frame(card, bg=CARD)
-            info.pack(side="left", fill="x", expand=True, padx=px(16), pady=px(9))
-            row = tk.Frame(info, bg=CARD)
-            row.pack(fill="x")
-            t1 = tk.Label(row, text=tw["title"], bg=CARD, fg=TEXT, font=app.f_card, anchor="w")
-            t1.pack(side="left")
-            chip(row, tw.get("level", "safe"), CARD).pack(side="left", padx=px(8))
-            t2 = tk.Label(info, text=tw["desc"] + (("  ⚠ " + tw["warn"]) if tw.get("warn") else ""), bg=CARD,
-                          fg=MUTED, font=app.f_small, anchor="w", justify="left", wraplength=px(700))
-            t2.pack(fill="x")
-            card.track(info, row, t1, t2)
-            card._buttons = [b]
-            orig = card._paint
-
-            def paint(card=card, b=b, orig=orig):
-                orig()
-                b.configure(bg=lerp_color(CARD, CARD_H, card.h))
-            card._paint = paint
-        links = tk.Frame(area.inner, bg=BG)
-        links.pack(fill="x", pady=(px(4), px(4)))
-        for label, target in (("Open System Restore", "rstrui.exe"), ("Windows Security", "windowsdefender:"),
-                              ("Windows Update", "ms-settings:windowsupdate"),
-                              ("Storage settings", "ms-settings:storagesense")):
-            Btn(links, app, label, lambda t=target: self._open(t), kind="ghost", height=30).pack(side="left",
-                                                                                                padx=(0, px(8)))
-        self.job = JobPanel(self, app, lines=7)
-        self.job.pack(fill="x", pady=(px(10), 0))
+            lines = [(tw["desc"], MUTED)] + ([("⚠  " + tw["warn"], WARN)] if tw.get("warn") else [])
+            self.sc.add(CRow(self.sc, tw["title"], lines, [Pill("Run", lambda t=tid: self.run(t), h=32)],
+                             chips=[tw.get("level", "safe")]), bottom=8)
+        self.sc.add(CButtons(self.sc, [Pill(lbl, lambda t=target: self._open(t), h=34) for lbl, target in (
+            ("Open System Restore", "rstrui.exe"), ("Windows Security", "windowsdefender:"),
+            ("Windows Update", "ms-settings:windowsupdate"), ("Storage settings", "ms-settings:storagesense"))]),
+            top=4, bottom=12)
+        self.job = self.sc.add(CJob(self.sc, lines=7))
 
     def _open(self, target):
         try:
@@ -5591,9 +7237,9 @@ class RepairTab(_Tab):
 
     def run(self, tid):
         tw = TWEAKS[tid]
-        if tw.get("level") == "advanced" and not messagebox.askyesno(
-                APP_NAME, f"{tw['title']}\n\n{tw['desc']}\n\n⚠ {tw.get('warn') or ''}\n\nRun it now?",
-                parent=self.app.root, icon="warning"):
+        if tw.get("level") == "advanced" and not ask(self.app, tw["title"], f"{tw['desc']}\n\n⚠ "
+                                                                            f"{tw.get('warn') or ''}", "Run it",
+                                                     danger=True):
             return
 
         def done(res):
@@ -5608,16 +7254,15 @@ class HistoryTab(_Tab):
     def __init__(self, parent, app):
         super().__init__(parent, app)
         tb = self.toolbar()
-        Btn(tb, app, "Refresh", self.refresh, kind="ghost", height=32, icon="").pack(side="left")
-        Btn(tb, app, "Open full log", lambda: self._open(LOG_FILE), kind="ghost", height=32).pack(side="left",
-                                                                                                 padx=px(8))
-        Btn(tb, app, "Export backup…", lambda: export_backup(app), kind="ghost", height=32).pack(side="left")
-        wrap, self.tv = make_tree(self, app, [("when", "When"), ("action", "Action"), ("items", "Items"),
-                                              ("result", "Result")], [150, 110, 420, 220], height=10)
-        wrap.pack(fill="x")
-        self.tv.bind("<<TreeviewSelect>>", lambda e: self._detail())
-        box, self.t = dark_text(self, app, height=12)
-        box.pack(fill="both", expand=True, pady=(px(8), 0))
+        button(tb, "↻  Refresh", self.refresh, "ghost", height=36).pack(side="left")
+        button(tb, "Open full log", lambda: self._open(LOG_FILE), "ghost", height=36).pack(side="left", padx=8)
+        button(tb, "Export backup…", lambda: export_backup(app), "ghost", height=36).pack(side="left")
+        self.table = DataTable(self, app, [("when", "When", 1.4), ("action", "Action", 0.9), ("items", "Items", 3.6),
+                                           ("result", "Result", 2.0)], height=270, on_select=lambda r: self._detail())
+        self.table.empty_text = "No changes recorded yet."
+        self.table.pack(fill="x")
+        self.tb = rich_text(self, app, height=320)
+        self.tb.pack(fill="both", expand=True, pady=(10, 0))
         self.hist = []
 
     def _open(self, p):
@@ -5638,42 +7283,44 @@ class HistoryTab(_Tab):
 
     def refresh(self):
         self.hist = list(reversed(load_json(HISTORY_FILE, [])))
-        tv = self.tv
-        tv.delete(*tv.get_children(""))
+        out = []
         for i, h in enumerate(self.hist):
             names = ", ".join(x["title"] for x in h.get("items", []))
-            res = f"{h.get('ok', 0)} done · {h.get('skipped', 0)} skipped · {h.get('failed', 0)} failed"
-            tv.insert("", "end", iid=str(i), values=(time.strftime("%d %b %Y %H:%M", time.localtime(h["ts"])),
-                                                     h["kind"].capitalize(), names[:120], res),
-                      tags=("warn",) if h.get("failed") else ())
-        if self.hist:
-            tv.selection_set("0")
+            out.append({"id": str(i), "vals": [time.strftime("%d %b %Y %H:%M", time.localtime(h["ts"])),
+                                               h["kind"].capitalize(), names[:140],
+                                               f"{h.get('ok', 0)} done · {h.get('skipped', 0)} skipped · "
+                                               f"{h.get('failed', 0)} failed"],
+                        "sort": [h["ts"], h["kind"], names, h.get("ok", 0)],
+                        "tag": "warn" if h.get("failed") else None})
+        self.table.set_rows(out)
+        if out:
+            self.table.select("0")
         else:
-            text_put(self.t, [("No changes recorded yet. Every apply / revert / repair run is listed here.\n", "dim")])
+            text_put(self.tb, [("No changes recorded yet. Every apply / revert / repair run is listed here.\n", "dim")])
 
     def _detail(self):
-        sel = self.tv.selection()
+        sel = self.table.selected()
         if not sel:
             return
-        h = self.hist[int(sel[0])]
+        h = self.hist[int(sel["id"])]
         P = [(f"{h['kind'].capitalize()} - {time.strftime('%d %b %Y %H:%M:%S', time.localtime(h['ts']))}\n", "h")]
         if h.get("restore_point"):
             P.append((f"System Restore point: {h['restore_point']}\n", "dim"))
         if h.get("reboot"):
             P.append(("A restart was required to finish.\n", "warn"))
         for it in h.get("items", []):
-            tag = {"ok": "ok", "skipped": "dim", "failed": "bad"}.get(it.get("result"), "v")
-            P.append((f"  {it.get('result', '?'):<8}", tag))
+            P.append((f"  {it.get('result', '?'):<8}", {"ok": "ok", "skipped": "dim", "failed": "bad"}.get(
+                it.get("result"), "v")))
             P.append((f" {it['title']}\n", "v"))
             if it.get("why"):
                 P.append((f"            {it['why']}\n", "dim"))
-        text_put(self.t, P)
+        text_put(self.tb, P)
 
 
 def export_backup(app):
-    path = filedialog.asksaveasfilename(parent=app.root, title="Export backup", defaultextension=".json",
-                                        initialfile=time.strftime("2dev2weeks-backup-%Y%m%d-%H%M.json"),
-                                        filetypes=[("JSON", "*.json")])
+    path = ctk.filedialog.asksaveasfilename(parent=app.root, title="Export backup", defaultextension=".json",
+                                            initialfile=time.strftime("2dev2weeks-backup-%Y%m%d-%H%M.json"),
+                                            filetypes=[("JSON", "*.json")])
     if not path:
         return
     data = {"app": APP_NAME, "version": VERSION, "exported": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -5687,77 +7334,108 @@ def export_backup(app):
         app.toast(f"Could not export: {ex}", "err")
 
 
-class Sidebar(tk.Canvas if tk else object):
-    def __init__(self, parent, app):
+# ---------------------------------------------------------------------------------------------- sidebar
+class Sidebar(ctk.CTkCanvas):
+    WIDTH = 236
+
+    def __init__(self, master, app):
+        super().__init__(master, width=px(self.WIDTH), bg=SIDEBAR, highlightthickness=0, bd=0)
         self.app = app
-        self.Wd = px(240)
-        super().__init__(parent, width=self.Wd, bg=SIDEBAR, highlightthickness=0, bd=0)
-        w = self.Wd
-        self.bolts = draw_logo(self, app, w / 2, px(22), 23, SIDEBAR)
+        w = self.w = px(self.WIDTH)
         self.items, self.order = {}, []
-        self._ph = "Search tweaks\u2026"
-        self.search = tk.Entry(self, bg=CARD, fg=DIM, insertbackground=TEXT, relief="flat", font=app.f_body,
-                               highlightthickness=1, highlightbackground=BORDER, highlightcolor=BORDER_SEL)
-        self.search.insert(0, self._ph)
-        self.create_window(px(14), px(106), window=self.search, anchor="nw", width=w - px(28), height=px(30))
-        self.search.bind("<FocusIn>", self._s_in)
-        self.search.bind("<FocusOut>", self._s_out)
+        self.active = self.hovered = None
+        self.pill_y = self.hov_y = None
+        self.sky = GalaxyLayer(self, app, stars=22, seed=9, bg=SIDEBAR, kind="side")
+        self.edge = self.create_line(w - 1, 0, w - 1, 10, fill=BORDER)
+        # logo
+        L = px(22)
+        for (dx, dy), col in (((0, 3), "#2a0f4f"), ((2, 1), "#1f0b3a")):
+            self.create_text(L + px(dx), px(24) + px(dy), text="2DEV", anchor="nw", font=app.c_logo, fill=col)
+        t1 = self.create_text(L, px(24), text="2DEV", anchor="nw", font=app.c_logo, fill=TEXT)
+        bb = self.bbox(t1)
+        bx = bb[2] + px(4)
+        self.bolt = draw_bolt(self, bx, px(27), px(15), px(24), ACCENT)
+        self.w2 = self.create_text(bx + px(19), px(24), text="2WEEKS", anchor="nw", font=app.c_logo, fill=ACCENT_H)
+        self.create_text(L + px(1), px(60), text="P C   T W E A K E R   ·   G A L A X Y", anchor="nw",
+                         font=app.c_chip, fill=DIM)
+        # search
+        self.search = ctk.CTkEntry(self, placeholder_text="⌕  Search tweaks…", height=36, corner_radius=18,
+                                   fg_color="#150d2a", border_color=BORDER, border_width=1, text_color=TEXT,
+                                   placeholder_text_color=DIM, font=app.f_body, bg_color=SIDEBAR)
+        self.create_window(px(16), px(92), window=self.search, anchor="nw", width=w - px(32))
         self.search.bind("<KeyRelease>", self._s_key)
-        y = px(148)
-        pending_text = []
+        # nav
+        self.hov = round_rect(self, px(10), 0, w - px(12), px(32), px(11), fill="#140b29", outline="", state="hidden")
+        self.pill = round_rect(self, px(10), 0, w - px(12), px(32), px(11), fill="#24124a", outline="#4a2a8a",
+                               state="hidden")
+        self.bar = self.create_line(px(14), 0, px(14), 0, fill=ACCENT, width=px(3), capstyle="round", state="hidden")
+        y = px(142)
         for entry in NAV:
             if isinstance(entry, str):
-                pending_text.append(("sec", entry, y))
-                y += px(22)
+                self.create_text(px(26), y + px(12), text=entry, anchor="w", font=app.c_section, fill=DIM)
+                y += px(24)
                 continue
-            key, label, icon = entry
-            h = px(31)
-            hov = round_rect(self, px(12), y, w - px(12), y + h, px(9), fill=SIDEBAR, outline="")
-            self.items[key] = {"y": y, "h": h, "hov": hov, "t": 0.0, "a": 0.0, "label": label, "icon": icon}
+            key, lbl, icon = entry
+            h = px(32)
+            ic = self.create_text(px(30), y + h / 2, text=icon, anchor="w", font=app.c_icon, fill=MUTED)
+            tx = self.create_text(px(58), y + h / 2, text=lbl, anchor="w", font=app.c_nav, fill=MUTED)
+            self.items[key] = {"y": y, "h": h, "ic": ic, "tx": tx}
             self.order.append(key)
             y += h + px(2)
-        self.act = round_rect(self, px(12), 0, w - px(12), px(38), px(9), fill=NAV_ACTIVE, outline="")
-        self.bar = round_rect(self, px(12), 0, px(15), px(20), px(2), fill=ACCENT, outline="")
-        self.itemconfigure(self.act, state="hidden")
-        self.itemconfigure(self.bar, state="hidden")
-        for kind, text, yy in pending_text:
-            self.create_text(px(26), yy + px(13), text=text, anchor="w", font=app.f_section, fill=DIM)
-        for key in self.order:
-            it = self.items[key]
-            cy = it["y"] + it["h"] / 2
-            it["ic"] = self.create_text(px(34), cy, text=it["icon"], font=app.f_icon_s, fill=MUTED)
-            it["tx"] = self.create_text(px(56), cy, text=it["label"], font=app.f_nav, fill=MUTED, anchor="w")
-        a = self.items["apply"]
-        self.badge_bg = round_rect(self, 0, 0, 1, 1, px(9), fill=ACCENT, outline="")
-        self.badge_tx = self.create_text(0, 0, text="", font=app.f_chip, fill=ACCENT_INK)
-        self.badge_n = 0
-        self._set_badge_geom(a)
-        self.act_y = None
-        self.active = None
-        self.hovered = None
-        # status area
-        self.line = self.create_line(w - 1, 0, w - 1, 1, fill=BORDER)
-        self.st_ring = self.create_oval(0, 0, 1, 1, outline=OK, width=max(1, px(1)))
-        self.st_dot = self.create_oval(0, 0, 1, 1, fill=DIM, outline="")
-        self.st_tx = self.create_text(0, 0, text="Starting\u2026", font=app.f_small, fill=MUTED, anchor="w")
-        self.st_sub = self.create_text(0, 0, text=f"v{VERSION}", font=app.f_small, fill=DIM, anchor="w")
-        self.online = None
-        self.bind("<Configure>", self._layout)
-        self.bind("<Motion>", self._motion)
+        self.nav_end = y
+        ay = self.items["apply"]
+        self.badge = round_rect(self, w - px(52), ay["y"] + px(7), w - px(22), ay["y"] + ay["h"] - px(7), px(9),
+                                fill=VIOLET, outline="", state="hidden")
+        self.badge_t = self.create_text(w - px(37), ay["y"] + ay["h"] / 2, text="", font=app.c_chip, fill="#ffffff",
+                                        state="hidden")
+        # status + credits (positioned on resize)
+        self.st_ring = self.create_oval(0, 0, 0, 0, outline=SIDEBAR, width=px(2))
+        self.st_dot = self.create_oval(0, 0, 0, 0, fill=DIM, outline="")
+        self.st_tx = self.create_text(0, 0, text="Starting…", anchor="w", font=app.c_card, fill=TEXT)
+        self.st_sub = self.create_text(0, 0, text=f"v{VERSION}", anchor="w", font=app.c_small, fill=DIM)
+        self.credit = self.create_text(0, 0, text=f"✦ made by {CREDIT}", anchor="w", font=app.c_small,
+                                       fill="#7a6aa8")
+        self.fps_t = self.create_text(0, 0, text="", anchor="e", font=app.c_chip, fill=DIM)
+        self.dot_col = DIM
+        self.bind("<Configure>", self._cfg)
+        self.bind("<Motion>", lambda e: self._set_hover(self._key_at(e.y)))
         self.bind("<Leave>", lambda e: self._set_hover(None))
         self.bind("<Button-1>", self._click)
-        self.dot_col = OK
-        self._ambient()
+        self.tag_raise("sky")
+        self.tag_lower("sky")
 
-    def _s_in(self, e):
-        if self.search.get() == self._ph:
-            self.search.delete(0, "end")
-            self.search.configure(fg=TEXT)
+    def _cfg(self, e):
+        h = e.height
+        self.coords(self.edge, self.w - 1, 0, self.w - 1, h)
+        L = px(26)
+        by = max(self.nav_end + px(40), h - px(62))
+        self.coords(self.st_dot, L - px(5), by - px(5), L + px(5), by + px(5))
+        self.coords(self.st_tx, L + px(14), by - px(7))
+        self.coords(self.st_sub, L + px(14), by + px(11))
+        self.coords(self.credit, L - px(4), by + px(38))
+        self.coords(self.fps_t, self.w - px(16), by + px(38))
+        self.st_xy = (L, by)
 
-    def _s_out(self, e):
-        if not self.search.get():
-            self.search.insert(0, self._ph)
-            self.search.configure(fg=DIM)
+    def frame(self, now, dt):
+        self.sky.frame(now, dt)
+        if not hasattr(self, "_c"):
+            self._c = now + 0.016
+        if due(self, "_b", now, 30):
+            v = 0.5 + 0.5 * math.sin(now * 2.0)
+            self.itemconfigure(self.bolt, fill=lerp_color(ACCENT, PINK, v))
+            self.itemconfigure(self.w2, fill=lerp_color(ACCENT_H, "#f0abfc", 0.5 + 0.5 * math.sin(now * 1.1)))
+        elif due(self, "_c", now, 40):
+            self.itemconfigure(self.credit, fill=lerp_color("#6b5f8f", ACCENT_H, 0.5 + 0.5 * math.sin(now * 0.8)))
+            if getattr(self, "st_xy", None):
+                p = (now % 1.8) / 1.8
+                r = px(5 + 9 * p)
+                L, by = self.st_xy
+                self.coords(self.st_ring, L - r, by - r, L + r, by + r)
+                self.itemconfigure(self.st_ring, outline=lerp_color(self.dot_col, SIDEBAR, p))
+            if due(self, "_f", now, 2):
+                f = self.app.ticker.fps
+                self.itemconfigure(self.fps_t, text=f"\u25c6 {f:.0f} FPS",
+                                   fill=OK if f >= 58 else WARN if f >= 40 else BAD)
 
     def _s_key(self, e):
         if e.keysym == "Escape":
@@ -5765,91 +7443,8 @@ class Sidebar(tk.Canvas if tk else object):
             self.app.root.focus_set()
             return
         q = self.search.get()
-        if q != self._ph and (q.strip() or self.app.current == "search"):
+        if q.strip() or self.app.current == "search":
             self.app.search(q)
-
-    def set_active_none(self):
-        self.itemconfigure(self.act, state="hidden")
-        self.itemconfigure(self.bar, state="hidden")
-        old, self.active, self.act_y = self.active, None, None
-        if old:
-            item = self.items[old]
-            s0 = item["a"]
-
-            def step2(e, item=item, s0=s0):
-                item["a"] = s0 * (1 - e)
-                self._paint_text(item)
-            self.app.ticker.animate(("nav_a", old), 0.3, step2)
-
-    def _set_badge_geom(self, it):
-        cy = it["y"] + it["h"] / 2
-        txt = str(self.badge_n)
-        bw = max(px(22), self.app.f_chip.measure(txt) + px(12))
-        x2 = self.Wd - px(22)
-        self.coords(self.badge_bg, *rr_points(x2 - bw, cy - px(9), x2, cy + px(9), px(9)))
-        self.coords(self.badge_tx, x2 - bw / 2, cy)
-        st = "normal" if self.badge_n else "hidden"
-        self.itemconfigure(self.badge_bg, state=st)
-        self.itemconfigure(self.badge_tx, state=st, text=txt)
-
-    def set_badge(self, n):
-        changed = n != self.badge_n
-        self.badge_n = n
-        self._set_badge_geom(self.items["apply"])
-        if changed and n:
-            def step(e):
-                self.itemconfigure(self.badge_bg, fill=lerp_color("#ffffff", ACCENT, e))
-            self.app.ticker.animate("badge", 0.5, step)
-
-    def _layout(self, e):
-        h = e.height
-        w = self.Wd
-        self.coords(self.line, w - 1, 0, w - 1, h)
-        y = h - px(44)
-        self.coords(self.st_dot, px(26) - px(4), y - px(4), px(26) + px(4), y + px(4))
-        self.coords(self.st_ring, px(26) - px(4), y - px(4), px(26) + px(4), y + px(4))
-        self.coords(self.st_tx, px(40), y)
-        self.coords(self.st_sub, px(40), y + px(18))
-
-    def _ambient(self):
-        """Logo glow + engine pulse on a light 20 fps timer (kept off the 60 fps ticker to save CPU)."""
-        try:
-            t = time.perf_counter()
-            p = ease_in_out((math.sin(t * 2 * math.pi / 4.8) + 1) / 2)
-            col = lerp_color(ACCENT, ACCENT_H, p)
-            for b in self.bolts:
-                self.itemconfigure(b, fill=col)
-            if self.online:
-                c = self.coords(self.st_dot)
-                y = (c[1] + c[3]) / 2
-                e = ((t % 2.2) / 1.8)
-                if e <= 1.0:
-                    e = ease_out(e)
-                    r = px(4) + px(7) * e
-                    self.coords(self.st_ring, px(26) - r, y - r, px(26) + r, y + r)
-                    self.itemconfigure(self.st_ring, outline=lerp_color(self.dot_col, SIDEBAR, e))
-                else:
-                    self.itemconfigure(self.st_ring, outline=SIDEBAR)
-            self.after(50, self._ambient)
-        except tk.TclError:
-            pass
-
-    def set_engine(self, st):
-        online = bool(st)
-        if st:
-            txt = "Running" + ("" if st.get("admin") else " (not admin)")
-            sub = f"pid {st['pid']}  \u00b7  v{VERSION}"
-            col = OK if st.get("admin") else WARN
-        else:
-            txt, sub, col = "Not ready", f"v{VERSION}", BAD
-        self.dot_col = col
-        self.itemconfigure(self.st_dot, fill=col)
-        self.itemconfigure(self.st_tx, text=txt)
-        self.itemconfigure(self.st_sub, text=sub)
-        if online != self.online:
-            self.online = online
-            if not online:
-                self.itemconfigure(self.st_ring, outline=SIDEBAR)
 
     def _key_at(self, y):
         for k in self.order:
@@ -5858,70 +7453,105 @@ class Sidebar(tk.Canvas if tk else object):
                 return k
         return None
 
-    def _motion(self, e):
-        self._set_hover(self._key_at(e.y))
+    def _click(self, e):
+        k = self._key_at(e.y)
+        if k:
+            self.sky.fx.emit(e.x, e.y, n=12, speed=170, life=0.55, size=2.2, grav=150)
+            self.sky.fx.ring(e.x, e.y, 24, ACCENT_H, 0.45)
+            self.app.show(k)
+
+    def _bump(self, key, up):
+        it = self.items[key]
+        y0 = it["y"] + it["h"] / 2
+        start, target = it.get("lift", 0.0), 1.0 if up else 0.0
+
+        def step(e):
+            it["lift"] = v = start + (target - start) * e
+            self.coords(it["ic"], px(30) + px(2) * v, y0 - px(2) * v)
+            self.coords(it["tx"], px(58) + px(5) * v, y0)
+        self.app.ticker.animate(("bump", key), 0.38, step, ease=ease_out_back)
+
+    def _paint(self, k):
+        it = self.items[k]
+        on = k == self.active
+        hv = k == self.hovered
+        self.itemconfigure(it["tx"], fill=TEXT if on or hv else MUTED)
+        self.itemconfigure(it["ic"], fill=ACCENT_H if on else (TEXT if hv else MUTED))
 
     def _set_hover(self, key):
         if key == self.hovered:
             return
         old, self.hovered = self.hovered, key
-        self.configure(cursor="hand2" if key else "arrow")
-        for k, target in ((old, 0.0), (key, 1.0)):
-            if not k:
-                continue
-            it = self.items[k]
-            start = it["t"]
-
-            def step(e, it=it, start=start, target=target):
-                it["t"] = start + (target - start) * e
-                self.itemconfigure(it["hov"], fill=lerp_color(SIDEBAR, NAV_HOVER, it["t"]))
-                self._paint_text(it)
-            self.app.ticker.animate(("nav", k), 0.18, step)
-
-    def _paint_text(self, it):
-        base = lerp_color(MUTED, TEXT, max(it["t"] * 0.7, it["a"]))
-        self.itemconfigure(it["tx"], fill=base)
-        self.itemconfigure(it["ic"], fill=lerp_color(base, ACCENT, it["a"]))
-
-    def _click(self, e):
-        k = self._key_at(e.y)
-        if k:
-            self.app.show(k)
-
-    def set_active(self, key):
-        it = self.items[key]
-        ty = it["y"]
-        h = it["h"]
-        w = self.Wd
-
-        def place(y):
-            self.coords(self.act, *rr_points(px(12), y, w - px(12), y + h, px(9)))
-            self.coords(self.bar, *rr_points(px(12), y + px(10), px(15), y + h - px(10), px(2)))
-        self.itemconfigure(self.act, state="normal")
-        self.itemconfigure(self.bar, state="normal")
-        if self.act_y is None:
-            self.act_y = ty
-            place(ty)
+        if old:
+            self._paint(old)
+            self._bump(old, False)
+        if key:
+            self._paint(key)
+            self._bump(key, True)
+            self.configure(cursor="hand2")
         else:
-            start = self.act_y
+            self.configure(cursor="")
+        if key and key != self.active:
+            it = self.items[key]
+            ty = it["y"]
+            sy = self.hov_y if self.hov_y is not None and self.itemcget(self.hov, "state") != "hidden" else ty
+            self.itemconfigure(self.hov, state="normal")
 
             def step(e):
-                self.act_y = start + (ty - start) * e
-                place(self.act_y)
-            self.app.ticker.animate("nav_active", 0.32, step)
-        old, self.active = self.active, key
-        for k, target in ((old, 0.0), (key, 1.0)):
-            if not k:
-                continue
-            item = self.items[k]
-            s0 = item["a"]
+                self.hov_y = sy + (ty - sy) * e
+                self.coords(self.hov, rr_points(px(10), self.hov_y, self.w - px(12), self.hov_y + it["h"], px(11)))
+            self.app.ticker.animate("nav_hov", 0.14, step)
+        else:
+            self.app.ticker.cancel("nav_hov")
+            self.itemconfigure(self.hov, state="hidden")
 
-            def step2(e, item=item, s0=s0, target=target):
-                item["a"] = s0 + (target - s0) * e
-                self._paint_text(item)
-            self.app.ticker.animate(("nav_a", k), 0.3, step2)
-        self.tag_raise(self.badge_bg)
-        self.tag_raise(self.badge_tx)
+    def set_active(self, key):
+        old, self.active = self.active, key
+        if old:
+            self._paint(old)
+        self._paint(key)
+        it = self.items[key]
+        ty = it["y"]
+        sy = self.pill_y if self.pill_y is not None else ty
+        self.itemconfigure(self.pill, state="normal")
+        self.itemconfigure(self.bar, state="normal")
+        if self.hovered == key:
+            self.itemconfigure(self.hov, state="hidden")
+
+        def step(e):
+            y = sy + (ty - sy) * e
+            self.pill_y = y
+            self.coords(self.pill, rr_points(px(10), y, self.w - px(12), y + it["h"], px(11)))
+            self.coords(self.bar, px(14), y + px(9), px(14), y + it["h"] - px(9))
+        self.app.ticker.animate("nav_pill", 0.42, step, ease=ease_out_back)
+
+    def set_active_none(self):
+        old, self.active = self.active, None
+        if old:
+            self._paint(old)
+        self.itemconfigure(self.pill, state="hidden")
+        self.itemconfigure(self.bar, state="hidden")
+        self.pill_y = None
+
+    def set_badge(self, n):
+        st = "normal" if n else "hidden"
+        self.itemconfigure(self.badge, state=st)
+        self.itemconfigure(self.badge_t, state=st, text=str(n) if n < 100 else "99+")
+        if n:
+            self.app.ticker.animate("badge", 0.5, lambda e: self.itemconfigure(self.badge, fill=lerp_color(
+                PINK, VIOLET, e)))
+
+    def set_engine(self, st):
+        if st:
+            txt = "Running" + (" as admin" if st.get("admin") else " (not admin)")
+            sub = f"pid {st['pid']}  ·  v{VERSION}"
+            col = OK if st.get("admin") else WARN
+        else:
+            txt, sub, col = "Not ready", f"v{VERSION}", BAD
+        self.dot_col = col
+        self.itemconfigure(self.st_dot, fill=col)
+        self.itemconfigure(self.st_tx, text=txt)
+        self.itemconfigure(self.st_sub, text=sub)
 
 
 class WorkerLink:
@@ -5967,21 +7597,15 @@ class App:
     def __init__(self):
         global _S, APP
         APP = self
-        try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(1)
-        except Exception:
-            try:
-                ctypes.windll.user32.SetProcessDPIAware()
-            except Exception:
-                pass
-        self.root = root = tk.Tk()
+        ctk.set_appearance_mode("dark")
+        self.root = root = ctk.CTk(fg_color=BG)
         root.withdraw()
-        _S = max(1.0, root.winfo_fpixels("1i") / 96.0)
+        try:
+            _S = float(ctk.ScalingTracker.get_window_scaling(root))
+        except Exception:
+            _S = max(1.0, root.winfo_fpixels("1i") / 96.0)
         root.title(WINDOW_TITLE)
-        root.configure(bg=BG)
-        self._fonts_keep = []
         self._init_fonts()
-        setup_ttk(self)
         self.ticker = Ticker(root)
         self.closing = False
         self.ui_prefs = load_json(UI_FILE, {})
@@ -5995,14 +7619,12 @@ class App:
         self.fortnite = find_fortnite()
         self.sysinfo = gather_sysinfo()
         self.stats_q = queue.Queue()
-        try:
-            self._icon = make_icon(64)
-            root.iconphoto(True, self._icon)
-        except Exception:
-            pass
+        self.icon_path = write_app_icon()
+        set_window_icon(root)
+        self.galaxy = GalaxyArt(self)
         self.sidebar = Sidebar(root, self)
         self.sidebar.pack(side="left", fill="y")
-        self.stage = tk.Frame(root, bg=BG)
+        self.stage = ctk.CTkFrame(root, fg_color=BG, corner_radius=0)
         self.stage.pack(side="left", fill="both", expand=True)
         self.pages = {}
         self.current = None
@@ -6010,92 +7632,183 @@ class App:
         self.link = WorkerLink(self)
         root.bind_all("<MouseWheel>", self._on_wheel)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
-        W, H = px(1220), px(780)
-        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-        W, H = min(W, sw - px(40)), min(H, sh - px(80))
-        root.geometry(f"{W}x{H}+{(sw - W) // 2}+{max(0, (sh - H) // 2 - px(20))}")
-        root.minsize(min(px(1040), W), min(px(700), H))
+        root.bind("<Map>", lambda e: self.start_sky() if e.widget is root else None, add="+")
+        sw, sh = root.winfo_screenwidth() / _S, root.winfo_screenheight() / _S
+        W, H = int(min(1260, sw - 40)), int(min(820, sh - 80))
+        root.geometry(f"{W}x{H}+{int((sw - W) / 2 * _S)}+{int(max(0, (sh - H) / 2 - 20) * _S)}")
+        root.minsize(min(1060, W), min(700, H))
         self.sidebar.set_badge(len(self.selected))
-        self.show("dash")
-        try:
-            root.attributes("-alpha", 0.0)
-        except tk.TclError:
-            pass
+        self.show("home")
+        _safe(lambda: root.attributes("-alpha", 0.0))
         root.deiconify()
-        self._dark_titlebar()
-        self.ticker.animate("fadein", 0.35, lambda e: root.attributes("-alpha", e))
+        root.after(30, lambda: dark_titlebar(root))
         self.link.start()
         self.bg(hw_deep, lambda r: self.on_hw_ready())  # full hardware scan in the background
         threading.Thread(target=self._stats_loop, daemon=True).start()
+        self.start_sky()
+        self.galaxy.start()
         root.after(100, self._drain)
         root.after(300, self._watch_show_event)
 
     def _init_fonts(self):
-        fams = set(tkfont.families())
-        self.head_family = "Bahnschrift" if "Bahnschrift" in fams else "Segoe UI"
-        self.body_family = "Segoe UI"
-        self.icon_family = "Segoe Fluent Icons" if "Segoe Fluent Icons" in fams else "Segoe MDL2 Assets"
-        mk = lambda fam, size, weight="normal": tkfont.Font(family=fam, size=size, weight=weight)
-        self.f_title = mk(self.head_family, 22, "bold")
-        self.f_hero = mk(self.head_family, 24, "bold")
-        self.f_big = mk(self.head_family, 22, "bold")
-        self.f_card = mk("Segoe UI Semibold", 11)
-        self.f_body = mk(self.body_family, 10)
-        self.f_small = mk(self.body_family, 9)
-        self.f_chip = mk(self.body_family, 7, "bold")
-        self.f_btn = mk("Segoe UI Semibold", 10)
-        self.f_nav = mk(self.body_family, 10)
-        self.f_section = mk(self.body_family, 8, "bold")
-        self.f_mono = mk("Consolas", 9)
-        self.f_icon = mk(self.icon_family, 14)
-        self.f_icon_s = mk(self.icon_family, 11)
+        fams = set(self.root.tk.call("font", "families"))
+        head = "Bahnschrift" if "Bahnschrift" in fams else "Segoe UI"
+        semi = "Segoe UI Semibold" if "Segoe UI Semibold" in fams else "Segoe UI"
+        icon = "Segoe Fluent Icons" if "Segoe Fluent Icons" in fams else "Segoe MDL2 Assets"
+        F = ctk.CTkFont
+        self.f_hero = F(head, 34, "bold")
+        self.f_big = F(head, 28, "bold")
+        self.f_h2 = F(head, 18, "bold")
+        self.f_card = F(semi, 14)
+        self.f_body = F("Segoe UI", 13)
+        self.f_small = F("Segoe UI", 12)
+        self.f_chip = F("Segoe UI", 10, "bold")
+        self.f_btn = F(semi, 13)
+        self.f_mono = F("Consolas", 12)
+        self.f_icon = F(icon, 19)
+        # point-size tuples for canvas / text-tag drawing (Tk scales points by DPI itself)
+        self.c_hero = (head, 38, "bold")
+        self.c_title = (head, 22, "bold")
+        self.c_logo = (head, 17, "bold")
+        self.c_h2 = (head, 14, "bold")
+        self.c_card = (semi, 10)
+        self.c_body = ("Segoe UI", 10)
+        self.c_small = ("Segoe UI", 9)
+        self.c_chip = ("Segoe UI", 7, "bold")
+        self.c_section = ("Segoe UI", 8, "bold")
+        self.c_mono = ("Consolas", 9)
+        self.c_nav = ("Segoe UI", 10)
+        self.c_icon = (icon, 12)
+        self.c_icon_big = (icon, 15)
+        self.c_btn = (semi, 10)
+        self.c_big = (head, 21, "bold")
 
-    def _dark_titlebar(self):
+    # ---- animated background: runs only while the window is visible
+    def start_sky(self):
+        if not getattr(self, "_sky_on", False):
+            self._sky_on = True
+            self._timer(True)
+            self.ticker.add_loop("sky", self._sky_frame)
+
+    wake = start_sky
+
+    def flush(self):
+        """Repaint what just changed now, so far-apart animations never merge into one big repaint."""
         try:
             self.root.update_idletasks()
-            hwnd = u32.GetParent(self.root.winfo_id())
-            dwm = ctypes.WinDLL("dwmapi")
-            on = ctypes.c_int(1)
-            if dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 20, ctypes.byref(on), 4) != 0:
-                dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 19, ctypes.byref(on), 4)
-            r, g, b = hex2rgb(SIDEBAR)
-            col = ctypes.c_int(r | (g << 8) | (b << 16))
-            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 35, ctypes.byref(col), 4)
         except Exception:
             pass
 
+    def _timer(self, on):
+        """1 ms system timer while the window is visible, so frames land exactly on the monitor's refresh."""
+        if on != getattr(self, "_tp", False):
+            self._tp = on
+            try:
+                (ctypes.windll.winmm.timeBeginPeriod if on else ctypes.windll.winmm.timeEndPeriod)(1)
+            except Exception:
+                pass
+
+    def warp(self):
+        """Opening shot: the galaxy rushes past at warp speed, then bursts into sparkles."""
+        p = self.pages.get("home")
+        if not p:
+            return
+        cv = p.cv
+        w, h = cv.winfo_width(), cv.winfo_height()
+        cx, cy = w * 0.5, cv.canvasy(0) + h * 0.45
+        rnd = p.sc.fx.rnd
+        cols = ("#ffffff", "#e9d5ff", "#c4b5fd", "#f5d0fe", "#a5f3fc", "#f0abfc")
+        lines = []
+        for i in range(70):
+            lid = cv.create_line(cx, cy, cx, cy, fill=BG, width=max(1, px(1 + rnd() * 2.2)), capstyle="round",
+                                 tags=("fx",))
+            lines.append((lid, rnd() * 6.2832, px(10) + rnd() * px(140), 0.55 + rnd() * 0.8, cols[i % 6]))
+        R = math.hypot(w, h) * 0.75
+
+        def step(e):
+            for lid, a, d0, sp, col in lines:
+                t = min(1.0, e * sp * 1.5)
+                d1 = d0 + R * t * t
+                d2 = d0 + R * max(0.0, t - 0.14) ** 2
+                ca, sa = math.cos(a), math.sin(a)
+                cv.coords(lid, cx + ca * d2, cy + sa * d2, cx + ca * d1, cy + sa * d1)
+                cv.itemconfigure(lid, fill=lerp_color(BG, col, min(1.0, t * 4) * (1 - e ** 3)))
+
+        def fin():
+            for l in lines:
+                cv.delete(l[0])
+            p.sc.fx.emit(cx, cy, n=40, speed=300, life=1.1, size=2.7, grav=40, drag=1.6)
+            p.sc.fx.ring(cx, cy, 160, ACCENT_H, 0.9, 3)
+        self.ticker.animate("warp", 1.05, step, ease=lambda t: t, done=fin)
+
+    def _sky_frame(self, now, dt):
+        try:
+            if self.closing or self.root.state() not in ("normal", "zoomed"):
+                self._sky_on = False
+                self._timer(False)
+                return False
+        except Exception:
+            self._sky_on = False
+            self._timer(False)
+            return False
+        if now < getattr(self, "scroll_quiet", 0.0):
+            return True  # scrolling: only the scroll repaints, effects resume right after
+        self.sidebar.frame(now, dt)
+        p = self.pages.get(self.current)
+        if p:
+            p.frame(now, dt)
+        return True
+
     # ---- navigation
     def build_page(self, key):
-        if key == "dash":
-            return DashboardPage(self.stage, self)
-        if key in CATS:
-            return CategoryPage(self.stage, self, key)
-        page = {"startup": StartupPage, "live": LivePage, "apply": ApplyPage, "restore": RestorePage,
-                "search": SearchPage, "system": SystemPage}[key](self.stage, self)
+        if key == "home":
+            page = HomePage(self.stage, self)
+        elif key in CATS:
+            page = CategoryPage(self.stage, self, key)
+        else:
+            page = {"startup": StartupPage, "live": LivePage, "apply": ApplyPage, "restore": RestorePage,
+                    "search": SearchPage, "system": SystemPage}[key](self.stage, self)
         if hasattr(page, "job") and getattr(self, "_pending_logs", None):
             page.job.add_logs(self._pending_logs)  # pages built later still get the log history
+        if self.engine_status is not None:
+            page.on_status(self.engine_status)
         return page
+
+    def _prebuild(self):
+        """Build the remaining pages quietly after start-up so every click later is instant."""
+        if self.closing:
+            return
+        for e in NAV:
+            if not isinstance(e, str) and e[0] not in self.pages:
+                if self.ticker.anims:  # never stutter a running animation
+                    break
+                self.pages[e[0]] = self.build_page(e[0])
+                break
+        else:
+            return
+        self.root.after(140, self._prebuild)
 
     def show(self, key):
         if key == self.current:
             return
         if key not in self.pages:
             self.pages[key] = self.build_page(key)
-            if self.engine_status is not None:
-                self.pages[key].on_status(self.engine_status)
-        old = self.pages.get(self.current)
-        new = self.pages[key]
+        old, new = self.pages.get(self.current), self.pages[key]
         if old:
             old.place_forget()
-        off = px(34)
-        new.place(x=off, y=0, relwidth=1, relheight=1)
-        self.ticker.animate("page", 0.34, lambda e: new.place_configure(x=int(off * (1 - e))))
+        new.place(x=0, y=0, relwidth=1, relheight=1)
+        new.lift()
         self.current = key
         if key in self.sidebar.items:
             self.sidebar.set_active(key)
         else:
             self.sidebar.set_active_none()
         new.on_show()
+        if not new.shown_once:
+            new.shown_once = True
+            _safe(new.update_idletasks)
+            new.sc.relayout()
+            new.sc.intro(stagger=0.035 if key == "home" else 0.025)
 
     def search(self, q):
         if self.current != "search":
@@ -6115,10 +7828,7 @@ class App:
     def on_hw_ready(self):
         for cards in self.cards.values():
             for c in list(cards):
-                try:
-                    c.refresh_compat()
-                except (tk.TclError, AttributeError):
-                    pass
+                _safe(c.refresh_compat)
         for p in self.pages.values():
             p.on_selection()
 
@@ -6150,12 +7860,14 @@ class App:
     def _on_wheel(self, e):
         try:
             w = self.root.winfo_containing(e.x_root, e.y_root)
-        except (KeyError, tk.TclError):
+        except Exception:
             return
+        if w is None or w.winfo_class() == "Text":
+            return  # text boxes scroll themselves
         while w is not None:
-            sa = getattr(w, "_scrollarea", None)
-            if sa is not None:
-                sa.scroll(-e.delta / 120.0 * px(90))
+            t = getattr(w, "_scroll_target", None)
+            if t is not None:
+                t.scroll(-e.delta / 120.0 * px(120))
                 return
             w = getattr(w, "master", None)
 
@@ -6168,33 +7880,25 @@ class App:
         if card in lst:
             lst.remove(card)
 
+    def _cards_set(self, tid, v):
+        for c in self.cards.get(tid, []):
+            _safe(lambda c=c: c.set_value(v))
+
     def set_selected(self, tid, v, source=None):
         if v:
             tw = get_tweak(tid)
             if tw and not compat(tw)[0]:
-                for c in self.cards.get(tid, []):
-                    try:
-                        c.set_value(False)
-                    except tk.TclError:
-                        pass
+                self._cards_set(tid, False)
                 return
             grp = (tw or {}).get("group")
             for other in list(self.selected):
                 if grp and other != tid and (get_tweak(other) or {}).get("group") == grp:
                     self.selected.discard(other)
-                    for c in self.cards.get(other, []):
-                        try:
-                            c.set_value(False)
-                        except tk.TclError:
-                            pass
+                    self._cards_set(other, False)
             self.selected.add(tid)
         else:
             self.selected.discard(tid)
-        for c in self.cards.get(tid, []):
-            try:
-                c.set_value(v)
-            except tk.TclError:
-                pass
+        self._cards_set(tid, v)
         self._selection_changed()
 
     def clear_selection(self):
@@ -6203,11 +7907,17 @@ class App:
 
     def _selection_changed(self):
         self.sidebar.set_badge(len(self.selected))
-        for p in self.pages.values():
-            p.on_selection()
+        if getattr(self, "_selc_job", None):
+            self.root.after_cancel(self._selc_job)
+        self._selc_job = self.root.after(30, self._notify_selection)  # batch "Select all" into one update
         if getattr(self, "_save_job", None):
             self.root.after_cancel(self._save_job)
         self._save_job = self.root.after(600, self._save_prefs)
+
+    def _notify_selection(self):
+        self._selc_job = None
+        for p in self.pages.values():
+            _safe(p.on_selection)
 
     def set_pref(self, k, v):
         self.ui_prefs[k] = v
@@ -6218,30 +7928,29 @@ class App:
         save_json(UI_FILE, self.ui_prefs)
 
     # ---- toasts
-    def toast(self, text, kind="info", dur=3.2):
-        col = {"ok": OK, "warn": WARN, "err": BAD, "info": ACCENT}.get(kind, ACCENT)
-        icon = {"ok": "\uE73E", "warn": "\uE7BA", "err": "\uE783", "info": "\uE946"}.get(kind, "\uE946")
+    def toast(self, text, kind="info", dur=3.4):
+        col = {"ok": OK, "warn": WARN, "err": BAD, "info": ACCENT_H}.get(kind, ACCENT_H)
+        icon = {"ok": "✔", "warn": "⚠", "err": "✖", "info": "✦"}.get(kind, "✦")
         if self.toast_frame is not None:
-            try:
-                self.toast_frame.destroy()
-            except tk.TclError:
-                pass
-        f = tk.Frame(self.root, bg=CARD_H, highlightthickness=1, highlightbackground=col)
-        tk.Label(f, text=icon, font=self.f_icon_s, bg=CARD_H, fg=col).pack(side="left", padx=(px(14), px(8)),
-                                                                           pady=px(12))
-        tk.Label(f, text=text, font=self.f_body, bg=CARD_H, fg=TEXT, wraplength=px(340), justify="left").pack(
-            side="left", padx=(0, px(16)), pady=px(12))
+            _safe(self.toast_frame.destroy)
+        f = ctk.CTkFrame(self.root, fg_color="#1a1030", corner_radius=16, border_width=1, border_color=col,
+                         bg_color=BG)
+        label(f, icon, self.f_h2, col).pack(side="left", padx=(18, 10), pady=14)
+        label(f, text, self.f_body, TEXT, wrap=360).pack(side="left", padx=(0, 20), pady=14)
         self.toast_frame = f
         f.update_idletasks()
-        h = f.winfo_reqheight()
-        f.place(relx=1.0, rely=1.0, x=-px(22), y=h, anchor="se")
-        self.ticker.animate("toast", 0.42, lambda e: f.place_configure(y=int(h - (h + px(22)) * e)), ease=ease_out_back)
+        h = f.winfo_reqheight() / _S
+        f.place(relx=1.0, rely=1.0, x=-24, y=h, anchor="se")
+        f.lift()
+        self.ticker.animate("toast", 0.5, lambda e: f.place(relx=1.0, rely=1.0, x=-24, y=h - (h + 24) * e, anchor="se"),
+                            ease=ease_out_back)
 
         def hide():
             if self.toast_frame is not f:
                 return
-            self.ticker.animate("toast", 0.3, lambda e: f.place_configure(y=int(-px(22) + (h + px(44)) * e)),
-                                ease=lambda t: t * t, done=f.destroy)
+            self.ticker.animate("toast", 0.32, lambda e: _safe(lambda: f.place(relx=1.0, rely=1.0, x=-24,
+                                                                                 y=-24 + (h + 48) * e, anchor="se")),
+                                ease=lambda t: t * t, done=lambda: _safe(f.destroy))
         self.root.after(int(dur * 1000), hide)
 
     # ---- worker + stats
@@ -6250,10 +7959,9 @@ class App:
         while not self.closing:
             try:
                 m = memory_status()
-                s = {"procs": len(list_processes()), "cpu": cpu.sample(), "mem_pct": m.dwMemoryLoad,
-                     "mem_used": m.ullTotalPhys - m.ullAvailPhys, "mem_total": m.ullTotalPhys,
-                     "uptime": uptime_seconds()}
-                self.stats_q.put(s)
+                self.stats_q.put({"procs": len(list_processes()), "cpu": cpu.sample(), "mem_pct": m.dwMemoryLoad,
+                                  "mem_used": m.ullTotalPhys - m.ullAvailPhys, "mem_total": m.ullTotalPhys,
+                                  "uptime": uptime_seconds()})
             except Exception:
                 pass
             time.sleep(1.5)
@@ -6264,8 +7972,8 @@ class App:
         try:
             while True:
                 s = self.stats_q.get_nowait()
-                if "dash" in self.pages:
-                    self.pages["dash"].on_stats(s)
+                if "home" in self.pages:
+                    self.pages["home"].on_stats(s)
         except queue.Empty:
             pass
         try:
@@ -6292,17 +8000,11 @@ class App:
         self.sidebar.set_engine(st)
         if st:
             applied = st.get("applied", {})
-            if set(applied) != set(self.applied):
-                changed = set(applied) ^ set(self.applied)
-                self.applied = applied
-                for tid in changed:
-                    for c in self.cards.get(tid, []):
-                        try:
-                            c.set_applied(tid in applied)
-                        except tk.TclError:
-                            pass
-            else:
-                self.applied = applied
+            changed = set(applied) ^ set(self.applied)
+            self.applied = applied
+            for tid in changed:
+                for c in self.cards.get(tid, []):
+                    _safe(lambda c=c: c.set_applied(tid in applied))
             job = st.get("job")
             if job:
                 for p in self.pages.values():
@@ -6321,51 +8023,66 @@ class App:
                     p.job.add_logs(logs)
             self._pending_logs = (getattr(self, "_pending_logs", []) + logs)[-300:]
         for p in self.pages.values():
-            p.on_status(st)
+            _safe(lambda p=p: p.on_status(st))
 
     def _job_finished(self, job):
         verb = "applied" if job["kind"] == "apply" else "reverted"
-        kind = "ok" if not job["failed"] else "warn"
         self.toast(f"{job['ok']} item(s) {verb}" + (f", {job['failed']} failed" if job["failed"] else "") +
-                   (" \u2014 restart to finish." if job.get("needs_reboot") else "."), kind, 5)
+                   (" — restart to finish." if job.get("needs_reboot") else "."),
+                   "ok" if not job["failed"] else "warn", 5)
         if job.get("needs_reboot") and "apply" in self.pages:
             self.pages["apply"].show_banner()
         if job.get("needs_reboot") and self.current != "apply" and job["kind"] == "apply":
             self.show("apply")
         if "startup" in self.pages and job["kind"] in ("apply", "revert"):
             self.pages["startup"].refresh()
+        self._notify_selection()
 
     def restart_pc(self):
-        if messagebox.askyesno(APP_NAME, "Restart your PC now? Save your work in other apps first.",
-                               parent=self.root):
+        if ask(self, "Restart now?", "Save your work in other apps first. Windows restarts in 5 seconds.",
+               "Restart"):
             run(["shutdown", "/r", "/t", "5", "/c", "2Dev 2Weeks: restarting to finish optimizations"])
-            self.toast("Restarting in 5 seconds\u2026", "info")
+            self.toast("Restarting in 5 seconds…", "info")
 
     def on_close(self):
         """X / Alt+F4: hide the window, keep running in the background. Launching the app again shows it."""
         self._save_prefs()
-        try:
-            self.root.withdraw()
-        except tk.TclError:
-            pass
+        self.hidden_by_user = True
+        _safe(self.root.withdraw)
 
     def _watch_show_event(self):
         """A second launch sets the show event: bring the hidden window back."""
         try:
             if _show_event and k32.WaitForSingleObject(_show_event, 0) == 0:
+                self.hidden_by_user = False
                 self.root.deiconify()
                 if self.root.state() == "iconic":
                     self.root.state("normal")
                 self.root.lift()
                 self.root.attributes("-topmost", True)
-                self.root.after(200, lambda: self.root.attributes("-topmost", False))
+                self.root.after(200, lambda: _safe(lambda: self.root.attributes("-topmost", False)))
                 self.root.focus_force()
-        except tk.TclError:
+                self.start_sky()
+        except Exception:
             pass
         self.root.after(300, self._watch_show_event)
 
     def run(self):
+        # customtkinter's mainloop keeps a window hidden if it was withdrawn before it existed (we withdraw while
+        # building the UI) - clear that flag so the window shows, then make sure it is up front.
+        self.root._withdraw_called_before_window_exists = False
+        self.root.after(60, self._first_show)
         self.root.mainloop()
+
+    def _first_show(self):
+        if self.root.state() == "withdrawn" and not getattr(self, "hidden_by_user", False):
+            self.root.deiconify()
+        _safe(self.root.lift)
+        _safe(self.root.focus_force)
+        self.start_sky()
+        root = self.root
+        self.ticker.animate("fadein", 0.55, lambda e: _safe(lambda: root.attributes("-alpha", e)))
+        self.root.after(60, self.warp)
 
 
 APP = None
@@ -6490,15 +8207,17 @@ def main():
     if not ui_single_instance():  # first thing: an already running copy just shows its window
         os._exit(0)
     hide_console(True)
-    if tk is None:
-        message_box("The UI could not start (tkinter is missing from this build).", APP_NAME, 0x10)
+    if ctk is None:
+        message_box("The UI needs the customtkinter package.\n\nInstall it with:  pip install customtkinter\n"
+                    "(or rebuild the EXE with it bundled: pyinstaller --collect-all customtkinter ...)",
+                    APP_NAME, 0x10)
         return
     close_winproc()
     try:
         App().run()
     finally:
         release_ui_mutex()
-    os._exit(0)  # window closed: end this process for real so nothing lingers and blocks the next launch
+    os._exit(0)
 
 
 def _entry():
@@ -6517,6 +8236,5 @@ def _entry():
         message_box("2Dev 2Weeks hit an unexpected error.\n\nDetails were saved to:\n" + CRASH_FILE, APP_NAME, 0x10)
 
 
-# Runs whether launched directly (python 2dev2weeks.py / PyInstaller) or exec()'d by a loader.
 if (__name__ in ("__main__", "builtins") or "__file__" not in globals()) and not globals().get("_2D2W_NO_AUTORUN"):
     _entry()
