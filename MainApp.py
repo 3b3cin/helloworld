@@ -4,25 +4,18 @@
 ========================
 Single-file Windows optimizer focused on Fortnite: fewer processes, lower latency, snappier PC.
 
-How the process model works
----------------------------
-  (no args) / --ui   UI mode. Elevates (UAC), makes sure the background ENGINE process is running,
-                     then shows the window. Closing the window never stops the engine.
-  --engine           Background engine. A separate, detached process that does the real work:
-                     applies / reverts tweaks and runs the Live Booster. Survives the UI closing.
-
-The engine is always on: there is no way to stop it from the UI, and the UI restarts it whenever it is not
-answering. There is no "run at Windows startup" feature (an old logon task from earlier versions is removed
-by the engine; an old "--startup" launch just starts the engine).
-Before the UI opens, any running winProc.exe is closed. Only one UI window can exist at a time.
+How it runs
+-----------
+One process, no helper processes and no self-relaunching. The window and the worker that applies / reverts
+tweaks and runs the Live Booster live in the same process (worker = background threads).
+Closing the window (X / Alt+F4) only hides it: the app keeps running in the background. Launching the app
+again brings the hidden window back. Run the EXE as administrator (build it with --uac-admin).
+Before the UI opens, any running winProc.exe is closed. Only one instance can exist at a time.
 
 Loader notes (code pulled from your server and exec'd inside the EXE)
 ---------------------------------------------------------------------
 * Everything lives in this one file and only uses the standard library.
-* The engine is started by re-running the same EXE with "--engine", so your loader must pass
-  sys.argv through unchanged (it normally does).
-* Bump VERSION when you push new code: the UI restarts an engine that runs an older version
-  (only when no job is running).
+* Bump VERSION when you push new code.
 
 Safety rules followed by every tweak
 ------------------------------------
@@ -54,7 +47,7 @@ try:
     import tkinter as tk
     from tkinter import font as tkfont
     from tkinter import messagebox
-except Exception:  # engine mode does not need tkinter
+except Exception:
     tk = None
 
 # ============================================================================
@@ -64,9 +57,7 @@ APP_NAME = "2Dev 2Weeks"
 APP_ID = "2Dev2Weeks"
 VERSION = "1.0.1"
 WINDOW_TITLE = "2Dev 2Weeks \u2014 PC Tweaker"
-ENGINE_HOST = "127.0.0.1"
-ENGINE_PORT = 47821
-ROLE_ENV = "_2D2W_ROLE"  # set to "engine" on the engine child process (see clean_child_env)
+OLD_ENGINE_PORT = 47821  # port of the separate engine process from older versions (asked to stop on launch)
 TASK_NAME = "2Dev2Weeks Engine"
 FN_EXE = "FortniteClient-Win64-Shipping.exe"
 
@@ -78,9 +69,6 @@ UI_FILE = os.path.join(DATA_DIR, "ui.json")
 CRASH_FILE = os.path.join(DATA_DIR, "crash.log")
 
 CREATE_NO_WINDOW = 0x08000000
-DETACHED_PROCESS = 0x00000008
-CREATE_NEW_PROCESS_GROUP = 0x00000200
-CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 HIGH_PRIORITY = 0x80
 ABOVE_NORMAL_PRIORITY = 0x8000
@@ -153,6 +141,11 @@ if IS_WINDOWS:
     k32.GetCurrentProcess.restype = HANDLE
     k32.CreateMutexW.restype = HANDLE
     k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.CreateEventW.restype = HANDLE
+    k32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.SetEvent.argtypes = [HANDLE]
+    k32.WaitForSingleObject.argtypes = [HANDLE, wintypes.DWORD]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
     k32.GetConsoleWindow.restype = wintypes.HWND
     k32.GetConsoleProcessList.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.DWORD]
     k32.GetSystemTimes.argtypes = [ctypes.POINTER(wintypes.FILETIME)] * 3
@@ -340,69 +333,6 @@ def run(cmd, timeout=120):
         return -1, "timed out"
     except OSError as e:
         return -1, str(e)
-
-
-# ---------------------------------------------------------------------------
-#  Self-launching helpers (work for PyInstaller / Nuitka EXEs, plain .py, and exec'd loaders)
-# ---------------------------------------------------------------------------
-def self_command(extra):
-    exe = sys.executable
-    argv0 = sys.argv[0] if sys.argv else ""
-    argv0_exe = bool(argv0 and argv0.lower().endswith(".exe") and os.path.isfile(argv0)
-                     and not os.path.basename(argv0).lower().startswith("python"))
-    if getattr(sys, "frozen", False) or "__compiled__" in globals():
-        # Nuitka onefile: sys.executable is the unpacked copy in %TEMP%; argv[0] is the real EXE.
-        return [os.path.abspath(argv0) if argv0_exe else exe] + list(extra)
-    base = os.path.basename(exe).lower()
-    if argv0_exe:
-        return [os.path.abspath(argv0)] + list(extra)
-    script = globals().get("__file__")
-    if not (script and os.path.isfile(script)):
-        script = argv0 if argv0 and os.path.isfile(argv0) else None
-    if script and base.startswith("python"):
-        return [exe, os.path.abspath(script)] + list(extra)
-    return [exe] + list(extra)
-
-
-def clean_child_env(role=None):
-    """PyInstaller onefile children must not reuse the parent's temp extraction folder."""
-    env = dict(os.environ)
-    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-    for k in list(env):
-        if k.startswith("_PYI_") or k in ("_MEIPASS2", "_MEIPASS"):
-            env.pop(k, None)
-    env.pop(ROLE_ENV, None)
-    if role:
-        # Loaders don't always pass sys.argv through to the exec'd code, so the role also travels
-        # in the environment. Without this the child sees no "--engine", acts like a 2nd UI and exits.
-        env[ROLE_ENV] = role
-    return env
-
-
-def spawn_detached(extra):
-    cmd = self_command(extra)
-    role = "engine" if "--engine" in extra else None
-    base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-    cwd = os.path.dirname(cmd[0]) or None
-    for flags in (base | CREATE_BREAKAWAY_FROM_JOB, base):
-        try:
-            subprocess.Popen(cmd, creationflags=flags, close_fds=True, cwd=cwd, env=clean_child_env(role),
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
-        except OSError:
-            continue
-    return False
-
-
-def relaunch_elevated(extra):
-    cmd = self_command(extra)
-    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-    for k in list(os.environ):
-        if k.startswith("_PYI_") or k == "_MEIPASS2":
-            os.environ.pop(k, None)
-    params = subprocess.list2cmdline(cmd[1:])
-    r = sh32.ShellExecuteW(None, "runas", cmd[0], params, os.path.dirname(cmd[0]) or None, 1)
-    return bool(r) and r > 32
 
 
 def hide_console(only_if_owned=True):
@@ -1318,9 +1248,9 @@ def remove_legacy_startup_task():
 
 
 # ============================================================================
-#  ENGINE  (detached background process)
+#  WORKER  (runs inside the app, on background threads)
 # ============================================================================
-class Engine:
+class Worker:
     def __init__(self):
         self.lock = threading.RLock()
         self.stop_evt = threading.Event()
@@ -1337,7 +1267,6 @@ class Engine:
         self.deprio = {}
         self.last_purge = 0.0
         self.purges = 0
-        self.sock = None
 
     # ---- logging / persistence
     def log(self, level, msg):
@@ -1359,70 +1288,14 @@ class Engine:
             save_json(STATE_FILE, self.state)
             save_json(BACKUP_FILE, self.backups)
 
-    # ---- lifecycle
-    def bind(self):
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        except (AttributeError, OSError):
-            pass
-        try:
-            s.bind((ENGINE_HOST, ENGINE_PORT))
-            s.listen(16)
-            s.settimeout(1.0)
-        except OSError:
-            s.close()
-            return False  # another engine already owns the port
-        self.sock = s
-        return True
-
-    def run(self):
+    def start(self):
         os.makedirs(DATA_DIR, exist_ok=True)
         for priv in ("SeProfileSingleProcessPrivilege", "SeIncreaseQuotaPrivilege", "SeDebugPrivilege"):
             enable_privilege(priv)
-        self.log("info", f"Engine {VERSION} started (pid {os.getpid()}, admin={is_admin()})")
+        self.log("info", f"2Dev 2Weeks {VERSION} started (pid {os.getpid()}, admin={is_admin()})")
+        threading.Thread(target=stop_old_engine, daemon=True).start()
         threading.Thread(target=remove_legacy_startup_task, daemon=True).start()
         threading.Thread(target=self._monitor_loop, daemon=True).start()
-        while not self.stop_evt.is_set():
-            try:
-                conn, _ = self.sock.accept()
-            except socket.timeout:
-                continue
-            except OSError:
-                break
-            threading.Thread(target=self._client, args=(conn,), daemon=True).start()
-        self._cleanup_live()
-        try:
-            self.sock.close()
-        except OSError:
-            pass
-        self.log("info", "Engine stopped")
-
-    def stop(self):
-        self.stop_evt.set()
-
-    def _client(self, conn):
-        try:
-            conn.settimeout(10)
-            buf = b""
-            while b"\n" not in buf and len(buf) < 1_000_000:
-                chunk = conn.recv(65536)
-                if not chunk:
-                    break
-                buf += chunk
-            req = json.loads(buf.split(b"\n", 1)[0].decode("utf-8") or "{}")
-            try:
-                res = self.handle(req)
-            except Exception as ex:
-                res = {"ok": False, "error": str(ex)}
-            conn.sendall(json.dumps(res).encode("utf-8") + b"\n")
-        except Exception:
-            pass
-        finally:
-            try:
-                conn.close()
-            except OSError:
-                pass
 
     # ---- commands
     def handle(self, req):
@@ -1457,11 +1330,6 @@ class Engine:
             if name == "flush_dns":
                 return {"ok": run(["ipconfig", "/flushdns"])[0] == 0}
             return {"ok": False, "error": "unknown action"}
-        if cmd == "shutdown":  # only used by a newer UI to replace an outdated engine; the UI restarts it at once
-            if self.job and self.job.get("state") == "running":
-                return {"ok": False, "error": "A job is still running."}
-            threading.Timer(0.3, self.stop).start()
-            return {"ok": True}
         return {"ok": False, "error": "unknown command"}
 
     def status(self):
@@ -1476,7 +1344,7 @@ class Engine:
                     "live_info": {"timer_ms": cur_ms, "timer_on": self.timer_on, "fortnite": self.fn_running,
                                   "purges": self.purges, "boosted": len(self.boosted), "deprio": len(self.deprio)}}
 
-    # ---- jobs (apply / revert) run in their own thread: closing the UI never interrupts them
+    # ---- jobs (apply / revert) run in their own thread: hiding the window never interrupts them
     def start_job(self, kind, ids, opts):
         with self.lock:
             if self.job and self.job.get("state") == "running":
@@ -1639,12 +1507,14 @@ class Engine:
             pass
 
 
-def run_engine():
-    os.makedirs(DATA_DIR, exist_ok=True)
-    eng = Engine()
-    if not eng.bind():
-        return
-    eng.run()
+def stop_old_engine():
+    """Older versions ran a separate engine process. If one is still alive, ask it to stop (no new process)."""
+    try:
+        with socket.create_connection(("127.0.0.1", OLD_ENGINE_PORT), timeout=1.5) as c:
+            c.sendall(b'{"cmd": "shutdown"}\n')
+            c.recv(4096)
+    except Exception:
+        pass
 
 
 # ============================================================================
@@ -2389,7 +2259,7 @@ class DashboardPage(Page):
         si = app.sysinfo
         rows = [("Processor", f"{si['cpu']}  \u00b7  {si['threads']} threads"), ("Graphics", si["gpu"]),
                 ("Windows", si["os"]), ("Memory", fmt_bytes(si["ram"]) + " installed"),
-                ("Fortnite", app.fortnite or "Not found"), ("Engine", "Connecting\u2026"),
+                ("Fortnite", app.fortnite or "Not found"), ("Status", "Starting\u2026"),
                 ("Optimizations", "")]
         self.sys_vals = {}
         for i, (k, v) in enumerate(rows, start=1):
@@ -2450,11 +2320,11 @@ class DashboardPage(Page):
 
     def on_status(self, st):
         if st:
-            self.sys_vals["Engine"].configure(
-                text=f"Running (pid {st['pid']}, v{st['version']})" + ("" if st.get("admin") else "  \u2014  NOT ADMIN"),
+            self.sys_vals["Status"].configure(
+                text=f"Running (v{st['version']})" + ("" if st.get("admin") else "  \u2014  NOT ADMIN"),
                 fg=OK if st.get("admin") else WARN)
         else:
-            self.sys_vals["Engine"].configure(text="Offline", fg=BAD)
+            self.sys_vals["Status"].configure(text="Not ready", fg=BAD)
         self.update_counts()
 
     def update_counts(self):
@@ -2568,7 +2438,7 @@ class JobPanel(tk.Frame if tk else object):
 class ApplyPage(Page):
     def __init__(self, parent, app):
         super().__init__(parent, app, "Apply",
-                         "Review your selection and apply everything in one go. The work runs in the background engine, "
+                         "Review your selection and apply everything in one go. The work keeps running in the background, "
                          "so you can close this window at any time.")
         body = tk.Frame(self, bg=BG)
         body.pack(fill="both", expand=True, padx=px(34), pady=(0, px(20)))
@@ -2641,7 +2511,7 @@ class ApplyPage(Page):
             self.app.toast("Select at least one optimization first.", "warn")
             return
         if not self.app.engine_online:
-            self.app.toast("The background engine is offline. Start it from Live Booster.", "err")
+            self.app.toast("Still starting up, try again in a second.", "err")
             return
         self.apply_btn.set_enabled(False)
 
@@ -2651,7 +2521,7 @@ class ApplyPage(Page):
                 self.app.toast(f"Applying {len(ids)} optimizations\u2026", "info")
                 self.app.clear_selection()
             else:
-                self.app.toast((res or {}).get("error", "Engine did not respond."), "err")
+                self.app.toast((res or {}).get("error", "Something went wrong."), "err")
         self.app.link.call_async("apply", done, ids=ids, restore_point=self.rp.value)
 
     def on_show(self):
@@ -2769,14 +2639,14 @@ class RestorePage(Page):
 
     def _revert(self, ids):
         if not self.app.engine_online:
-            self.app.toast("The background engine is offline.", "err")
+            self.app.toast("Still starting up, try again in a second.", "err")
             return
 
         def done(res):
             if res and res.get("ok"):
                 self.app.toast(f"Reverting {len(ids)} item(s)\u2026", "info")
             else:
-                self.app.toast((res or {}).get("error", "Engine did not respond."), "err")
+                self.app.toast((res or {}).get("error", "Something went wrong."), "err")
         self.app.link.call_async("revert", done, ids=ids)
 
     def _revert_all(self):
@@ -2796,7 +2666,7 @@ class RestorePage(Page):
 class LivePage(Page):
     FEATURES = [
         ("timer", "0.5 ms timer resolution",
-         "Holds Windows' system timer at its finest resolution while the engine runs. Sleep() calls in games and drivers "
+         "Holds Windows' system timer at its finest resolution while the app runs. Sleep() calls in games and drivers "
          "wake up on time, which smooths frame pacing and input. Released instantly when turned off."),
         ("fn_boost", "Fortnite priority booster",
          "Watches for FortniteClient-Win64-Shipping.exe and raises it to High priority the moment it starts."),
@@ -2810,7 +2680,7 @@ class LivePage(Page):
 
     def __init__(self, parent, app):
         super().__init__(parent, app, "Live Booster",
-                         "Real-time boosts run by the background engine. These apply instantly - no restart needed - "
+                         "Real-time boosts that run in the background. These apply instantly - no restart needed - "
                          "and keep working after you close this window.")
         self.area = ScrollArea(self, app)
         self.area.pack(fill="both", expand=True, padx=(px(34), px(18)), pady=(0, px(16)))
@@ -2854,14 +2724,14 @@ class LivePage(Page):
         tg = self.toggles[key]
         if not self.app.engine_online:
             tg.set(not v)
-            self.app.toast("The background engine is offline.", "err")
+            self.app.toast("Still starting up, try again in a second.", "err")
             return
         self._pending = time.time()
 
         def done(res):
             if not (res and res.get("ok")):
                 tg.set(not v)
-                self.app.toast((res or {}).get("error", "Engine did not respond."), "err")
+                self.app.toast((res or {}).get("error", "Something went wrong."), "err")
             else:
                 self.app.toast(("Enabled: " if v else "Disabled: ") +
                                dict((k, t) for k, t, _ in self.FEATURES).get(key, key), "ok" if v else "info")
@@ -2938,7 +2808,7 @@ class Sidebar(tk.Canvas if tk else object):
         self.line = self.create_line(w - 1, 0, w - 1, 1, fill=BORDER)
         self.st_ring = self.create_oval(0, 0, 1, 1, outline=OK, width=max(1, px(1)))
         self.st_dot = self.create_oval(0, 0, 1, 1, fill=DIM, outline="")
-        self.st_tx = self.create_text(0, 0, text="Connecting to engine\u2026", font=app.f_small, fill=MUTED, anchor="w")
+        self.st_tx = self.create_text(0, 0, text="Starting\u2026", font=app.f_small, fill=MUTED, anchor="w")
         self.st_sub = self.create_text(0, 0, text=f"v{VERSION}", font=app.f_small, fill=DIM, anchor="w")
         self.online = None
         self.bind("<Configure>", self._layout)
@@ -3004,11 +2874,11 @@ class Sidebar(tk.Canvas if tk else object):
     def set_engine(self, st):
         online = bool(st)
         if st:
-            txt = "Engine running" + ("" if st.get("admin") else " (not admin)")
+            txt = "Running" + ("" if st.get("admin") else " (not admin)")
             sub = f"pid {st['pid']}  \u00b7  v{VERSION}"
             col = OK if st.get("admin") else WARN
         else:
-            txt, sub, col = "Engine offline", f"v{VERSION}", BAD
+            txt, sub, col = "Not ready", f"v{VERSION}", BAD
         self.dot_col = col
         self.itemconfigure(self.st_dot, fill=col)
         self.itemconfigure(self.st_tx, text=txt)
@@ -3091,88 +2961,40 @@ class Sidebar(tk.Canvas if tk else object):
         self.tag_raise(self.badge_tx)
 
 
-class EngineLink:
-    """Talks to the engine over localhost. All network work happens off the UI thread."""
+class WorkerLink:
+    """Hands requests to the in-process worker. Work happens off the UI thread."""
 
     def __init__(self, app):
         self.app = app
         self.q = queue.Queue()
         self.log_seq = 0
-        self.ensuring = False
+        self.worker = Worker()
 
-    @staticmethod
-    def call(cmd, timeout=4, **kw):
+    def call(self, cmd, timeout=None, **kw):
         try:
-            with socket.create_connection((ENGINE_HOST, ENGINE_PORT), timeout=timeout) as s:
-                s.settimeout(timeout)
-                s.sendall(json.dumps(dict(kw, cmd=cmd)).encode("utf-8") + b"\n")
-                buf = b""
-                while b"\n" not in buf:
-                    chunk = s.recv(65536)
-                    if not chunk:
-                        break
-                    buf += chunk
-                return json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
-        except Exception:
-            return None
+            return self.worker.handle(dict(kw, cmd=cmd))
+        except Exception as ex:
+            return {"ok": False, "error": str(ex)}
 
-    def call_async(self, cmd, cb=None, timeout=6, **kw):
+    def call_async(self, cmd, cb=None, timeout=None, **kw):
         def work():
-            res = self.call(cmd, timeout=timeout, **kw)
+            res = self.call(cmd, **kw)
             if cb:
                 self.q.put(("cb", cb, res))
         threading.Thread(target=work, daemon=True).start()
 
-    def ensure(self):
-        if self.ensuring:
-            return
-        self.ensuring = True
-        try:
-            p = self.call("ping", timeout=1.5)
-            if p and p.get("version") != VERSION:
-                st = self.call("status") or {}
-                if not (st.get("job") and st["job"].get("state") == "running"):
-                    self.call("shutdown")
-                    time.sleep(1.5)
-                    p = None
-            if not p:
-                self.q.put(("note", "Starting background engine\u2026"))
-                if not spawn_detached(["--engine"]):
-                    self.q.put(("note_err", "Could not start the engine process."))
-                    return
-                for _ in range(80):
-                    time.sleep(0.5)
-                    if self.call("ping", timeout=1):
-                        break
-                else:
-                    self.q.put(("note_err", "The engine did not start. Retrying\u2026"))
-        finally:
-            self.ensuring = False
-
-    def ensure_async(self):
-        threading.Thread(target=self.ensure, daemon=True).start()
-
     def start(self):
+        self.worker.start()
+
         def loop():
-            self.ensure()
-            misses = 0
-            while not self.app.closing:
-                st = self.call("status", timeout=2)
-                misses = 0 if st else misses + 1
-                if misses >= 3:  # engine is down (crashed, killed, ...): it must always run, so start it again
-                    self.q.put(("status", None, []))
-                    self.ensure()
-                    misses = 0
-                    continue
+            while True:
+                st = self.call("status")
                 logs = []
-                if st:
-                    if st.get("log_seq", 0) < self.log_seq:
-                        self.log_seq = 0  # engine restarted
-                    if st.get("log_seq", 0) > self.log_seq:
-                        r = self.call("logs", since=self.log_seq) or {}
-                        logs = r.get("logs", [])
-                        if logs:
-                            self.log_seq = logs[-1][0]
+                if st and st.get("log_seq", 0) > self.log_seq:
+                    r = self.call("logs", since=self.log_seq) or {}
+                    logs = r.get("logs", [])
+                    if logs:
+                        self.log_seq = logs[-1][0]
                 self.q.put(("status", st, logs))
                 time.sleep(0.6)
         threading.Thread(target=loop, daemon=True).start()
@@ -3221,7 +3043,7 @@ class App:
         self.pages = {}
         self.current = None
         self.toast_frame = None
-        self.link = EngineLink(self)
+        self.link = WorkerLink(self)
         root.bind_all("<MouseWheel>", self._on_wheel)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         W, H = px(1220), px(780)
@@ -3241,6 +3063,7 @@ class App:
         self.link.start()
         threading.Thread(target=self._stats_loop, daemon=True).start()
         root.after(100, self._drain)
+        root.after(300, self._watch_show_event)
 
     def _init_fonts(self):
         fams = set(tkfont.families())
@@ -3386,7 +3209,7 @@ class App:
                                 ease=lambda t: t * t, done=f.destroy)
         self.root.after(int(dur * 1000), hide)
 
-    # ---- engine + stats
+    # ---- worker + stats
     def _stats_loop(self):
         cpu = CpuMeter()
         while not self.closing:
@@ -3454,7 +3277,7 @@ class App:
                 if prev and prev.get("id") == job["id"] and prev.get("state") == "running" and job["state"] == "done":
                     self._job_finished(job)
                 elif self.first_status and job["state"] == "running":
-                    self.toast("A job is still running in the background engine.", "info")
+                    self.toast("A job is still running in the background.", "info")
                 self.last_job = job
             self.first_status = False
         for key in ("apply", "restore"):
@@ -3484,12 +3307,27 @@ class App:
             self.toast("Restarting in 5 seconds\u2026", "info")
 
     def on_close(self):
-        self.closing = True
+        """X / Alt+F4: hide the window, keep running in the background. Launching the app again shows it."""
         self._save_prefs()
         try:
-            self.root.destroy()
+            self.root.withdraw()
         except tk.TclError:
             pass
+
+    def _watch_show_event(self):
+        """A second launch sets the show event: bring the hidden window back."""
+        try:
+            if _show_event and k32.WaitForSingleObject(_show_event, 0) == 0:
+                self.root.deiconify()
+                if self.root.state() == "iconic":
+                    self.root.state("normal")
+                self.root.lift()
+                self.root.attributes("-topmost", True)
+                self.root.after(200, lambda: self.root.attributes("-topmost", False))
+                self.root.focus_force()
+        except tk.TclError:
+            pass
+        self.root.after(300, self._watch_show_event)
 
     def run(self):
         self.root.mainloop()
@@ -3499,18 +3337,15 @@ APP = None
 
 
 def ui_single_instance():
-    """Only one window at a time - a second launch just brings the first window forward."""
-    global _ui_mutex
+    """Only one instance at a time - a second launch tells the first one to show its window, then exits."""
+    global _ui_mutex, _show_event
     _ui_mutex = k32.CreateMutexW(None, False, "Local\\2Dev2Weeks_UI")
-    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
-        for _ in range(30):  # the other window may still be starting up
-            hwnd = u32.FindWindowW(None, WINDOW_TITLE)
-            if hwnd:
-                u32.ShowWindow(hwnd, 9)
-                u32.SetForegroundWindow(hwnd)
-                break
-            time.sleep(0.3)
-        return False  # never show a second UI
+    already = ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
+    _show_event = k32.CreateEventW(None, False, False, "Local\\2Dev2Weeks_Show")  # auto-reset
+    if already:
+        if _show_event:
+            k32.SetEvent(_show_event)
+        return False
     return True
 
 
@@ -3538,6 +3373,7 @@ def release_ui_mutex():
 
 
 _ui_mutex = None
+_show_event = None
 
 
 # ============================================================================
@@ -3547,18 +3383,6 @@ def main():
     if not IS_WINDOWS:
         print("2Dev 2Weeks runs on Windows only.")
         return
-    args = [a.lower() for a in sys.argv[1:]]
-    if os.environ.pop(ROLE_ENV, "") == "engine" and "--engine" not in args:
-        args.append("--engine")  # loader dropped our arguments; the environment still says "engine"
-    if "--engine" in args:
-        globals()["_2D2W_IS_ENGINE"] = True
-        hide_console(False)
-        run_engine()
-        return
-    if not is_admin() and "--no-elevate" not in args:
-        if relaunch_elevated([a for a in sys.argv[1:] if a.lower() not in ("--ui", "--startup", "/startup")] + ["--ui"]):
-            return
-        # UAC was declined: still show the UI (always show it), just without admin rights.
     hide_console(True)
     if tk is None:
         message_box("The UI could not start (tkinter is missing from this build).", APP_NAME, 0x10)
@@ -3586,8 +3410,7 @@ def _entry():
                 f.write(traceback.format_exc())
         except Exception:
             pass
-        if not globals().get("_2D2W_IS_ENGINE") and "--engine" not in [a.lower() for a in sys.argv[1:]]:
-            message_box("2Dev 2Weeks hit an unexpected error.\n\nDetails were saved to:\n" + CRASH_FILE, APP_NAME, 0x10)
+        message_box("2Dev 2Weeks hit an unexpected error.\n\nDetails were saved to:\n" + CRASH_FILE, APP_NAME, 0x10)
 
 
 # Runs whether launched directly (python 2dev2weeks.py / PyInstaller) or exec()'d by a loader.
