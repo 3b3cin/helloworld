@@ -9,7 +9,7 @@ How it runs
 One process, no helper processes and no self-relaunching. The window and the worker that applies / reverts
 tweaks and runs the Live Booster live in the same process (worker = background threads).
 Closing the window (X / Alt+F4) only hides it: the app keeps running in the background. Launching the app
-again brings the hidden window back. Run the EXE as administrator (build it with --uac-admin).
+again brings the hidden window back. On start it asks for admin (UAC); on Yes the admin copy takes over and the first one exits at once.
 Before the UI opens, any running winProc.exe is closed. Only one instance can exist at a time.
 
 Loader notes (code pulled from your server and exec'd inside the EXE)
@@ -144,6 +144,8 @@ if IS_WINDOWS:
     k32.CreateEventW.restype = HANDLE
     k32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
     k32.SetEvent.argtypes = [HANDLE]
+    k32.OpenEventW.restype = HANDLE
+    k32.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
     k32.WaitForSingleObject.argtypes = [HANDLE, wintypes.DWORD]
     k32.WaitForSingleObject.restype = wintypes.DWORD
     k32.GetConsoleWindow.restype = wintypes.HWND
@@ -3336,15 +3338,39 @@ class App:
 APP = None
 
 
+class _SECURITY_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p),
+                ("bInheritHandle", wintypes.BOOL)]
+
+
+def _open_to_all_sa():
+    """Security for the instance objects: any copy of the app (admin or not) can open them.
+    Without this a non-admin launch can't see an admin instance's mutex and would start a 2nd full copy."""
+    try:
+        sd = ctypes.c_void_p()
+        fn = adv.ConvertStringSecurityDescriptorToSecurityDescriptorW
+        fn.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+        if not fn("D:(A;;GA;;;WD)S:(ML;;NW;;;LW)", 1, ctypes.byref(sd), None):
+            return None
+        sa = _SECURITY_ATTRIBUTES(ctypes.sizeof(_SECURITY_ATTRIBUTES), sd, False)
+        globals()["_instance_sa"] = sa  # keep alive for the process lifetime
+        return ctypes.byref(sa)
+    except Exception:
+        return None
+
+
 def ui_single_instance():
-    """Only one instance at a time - a second launch tells the first one to show its window, then exits."""
+    """Only one copy of the app at a time. A second launch just tells the running copy to show its window
+    (even if it was closed to the background) and exits right away - no second background process."""
     global _ui_mutex, _show_event
-    _ui_mutex = k32.CreateMutexW(None, False, "Local\\2Dev2Weeks_UI")
-    already = ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
-    _show_event = k32.CreateEventW(None, False, False, "Local\\2Dev2Weeks_Show")  # auto-reset
-    if already:
-        if _show_event:
-            k32.SetEvent(_show_event)
+    sa = _open_to_all_sa()
+    _show_event = k32.CreateEventW(sa, False, False, "Local\\2Dev2Weeks_Show")  # auto-reset
+    _ui_mutex = k32.CreateMutexW(sa, False, "Local\\2Dev2Weeks_UI")
+    err = ctypes.get_last_error()
+    if err == 183 or (not _ui_mutex and err == 5):  # already exists / exists but owned by an admin copy
+        ev = _show_event or k32.OpenEventW(0x0002, False, "Local\\2Dev2Weeks_Show")  # EVENT_MODIFY_STATE
+        if ev:
+            k32.SetEvent(ev)
         return False
     return True
 
@@ -3376,6 +3402,40 @@ _ui_mutex = None
 _show_event = None
 
 
+def _self_command():
+    """How this copy was started (EXE, plain .py, or a loader EXE), so the UAC prompt can run the same thing."""
+    exe = sys.executable
+    argv0 = sys.argv[0] if sys.argv else ""
+    if argv0.lower().endswith(".exe") and os.path.isfile(argv0) and not os.path.basename(argv0).lower().startswith("python"):
+        return [os.path.abspath(argv0)]
+    if getattr(sys, "frozen", False) or "__compiled__" in globals():
+        return [exe]
+    script = globals().get("__file__")
+    if not (script and os.path.isfile(script)):
+        script = argv0 if argv0 and os.path.isfile(argv0) else None
+    if script and os.path.basename(exe).lower().startswith("python"):
+        return [exe, os.path.abspath(script)]
+    return [exe]
+
+
+def ask_for_admin():
+    """Show the Windows UAC prompt. On Yes the admin copy takes over and this copy exits at once,
+    so only one copy ever keeps running. Returns False if the prompt was declined or failed."""
+    cmd = _self_command() + [a for a in sys.argv[1:] if a.lower() != "--no-elevate"] + ["--no-elevate"]
+    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    for k in list(os.environ):
+        if k.startswith("_PYI_") or k in ("_MEIPASS2", "_MEIPASS"):
+            os.environ.pop(k, None)
+    global _show_event
+    release_ui_mutex()  # let the admin copy become the single instance
+    if _show_event:
+        k32.CloseHandle(_show_event)
+        _show_event = None
+    r = sh32.ShellExecuteW(None, "runas", cmd[0], subprocess.list2cmdline(cmd[1:]),
+                           os.path.dirname(cmd[0]) or None, 1)
+    return bool(r) and r > 32
+
+
 # ============================================================================
 #  Entry point
 # ============================================================================
@@ -3383,13 +3443,19 @@ def main():
     if not IS_WINDOWS:
         print("2Dev 2Weeks runs on Windows only.")
         return
+    if not ui_single_instance():  # first thing: an already running copy just shows its window
+        os._exit(0)
+    if not is_admin() and "--no-elevate" not in [a.lower() for a in sys.argv[1:]]:
+        if ask_for_admin():
+            os._exit(0)  # the admin copy is starting; this one leaves right away
+        # UAC declined: still open the window, just without admin rights
+        if not ui_single_instance():
+            os._exit(0)
     hide_console(True)
     if tk is None:
         message_box("The UI could not start (tkinter is missing from this build).", APP_NAME, 0x10)
         return
     close_winproc()
-    if not ui_single_instance():
-        return
     try:
         App().run()
     finally:
