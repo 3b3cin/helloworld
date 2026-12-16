@@ -10,11 +10,10 @@ How the process model works
                      then shows the window. Closing the window never stops the engine.
   --engine           Background engine. A separate, detached process that does the real work:
                      applies / reverts tweaks and runs the Live Booster. Survives the UI closing.
-  --startup          Used by the logon task. NEVER shows UI. Starts the engine only if a Live Booster
-                     feature is enabled, otherwise exits immediately.
 
-Startup policy: the UI never opens from a startup launch (--startup, Task Scheduler, Userinit). If the user opens
-the app in the first 2 minutes after boot, a "Please Wait 2 min" popup shows instead of the UI.
+The engine is always on: there is no way to stop it from the UI, and the UI restarts it whenever it is not
+answering. There is no "run at Windows startup" feature (an old logon task from earlier versions is removed
+by the engine; an old "--startup" launch just starts the engine).
 Before the UI opens, any running winProc.exe is closed. Only one UI window can exist at a time.
 
 Loader notes (code pulled from your server and exec'd inside the EXE)
@@ -63,7 +62,7 @@ except Exception:  # engine mode does not need tkinter
 # ============================================================================
 APP_NAME = "2Dev 2Weeks"
 APP_ID = "2Dev2Weeks"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 WINDOW_TITLE = "2Dev 2Weeks \u2014 PC Tweaker"
 ENGINE_HOST = "127.0.0.1"
 ENGINE_PORT = 47821
@@ -423,35 +422,6 @@ def hide_console(only_if_owned=True):
         u32.ShowWindow(hwnd, 0)
     except Exception:
         pass
-
-
-def ancestor_names():
-    procs = {p[0]: (p[1], p[2].lower()) for p in list_processes()}
-    me = procs.get(os.getpid())
-    if not me:
-        return []
-    my_name = me[1]
-    names, pid, seen = [], me[0], set()
-    while pid and pid in procs and pid not in seen and len(names) < 6:
-        seen.add(pid)
-        ppid, name = procs[pid]
-        names.append(name)
-        pid = ppid
-    return [n for n in names if n != my_name]  # skip onefile bootloader copies of ourselves
-
-
-def launched_at_startup(args):
-    """True when we were started by Windows at logon rather than by the user."""
-    if "--startup" in args or "/startup" in args:
-        return True
-    try:
-        chain = ancestor_names()
-        parent = chain[0] if chain else ""
-        if parent in ("taskeng.exe", "taskhostw.exe", "svchost.exe", "services.exe", "userinit.exe", "runonce.exe"):
-            return True  # Task Scheduler / service / Run key launch - a user double-click never looks like this
-    except Exception:
-        pass
-    return False
 
 
 def load_json(path, default):
@@ -1341,65 +1311,17 @@ def create_restore_point():
                    "Continuing - every change is still backed up and revertible.")
 
 
-TASK_XML = """<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>2Dev 2Weeks background engine (Live Booster)</Description></RegistrationInfo>
-  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId><Delay>PT15S</Delay></LogonTrigger></Triggers>
-  <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType>
-    <RunLevel>HighestAvailable</RunLevel></Principal></Principals>
-  <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-    <AllowHardTerminate>true</AllowHardTerminate>
-    <StartWhenAvailable>false</StartWhenAvailable>
-    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
-    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
-    <AllowStartOnDemand>true</AllowStartOnDemand>
-    <Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun>
-    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-    <Priority>5</Priority>
-  </Settings>
-  <Actions Context="Author"><Exec><Command>{exe}</Command><Arguments>{args}</Arguments>
-    <WorkingDirectory>{cwd}</WorkingDirectory></Exec></Actions>
-</Task>
-"""
-
-
-def startup_task_exists():
-    rc, _ = run(["schtasks", "/Query", "/TN", TASK_NAME])
-    return rc == 0
-
-
-def set_startup_task(on):
-    if not on:
-        rc, out = run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"])
-        return rc == 0 or not startup_task_exists()
-    from xml.sax.saxutils import escape
-    cmd = self_command(["--startup"])
-    user = (os.environ.get("USERDOMAIN", "") + "\\" + os.environ.get("USERNAME", "")).strip("\\")
-    xml = TASK_XML.format(user=escape(user), exe=escape(cmd[0]), args=escape(subprocess.list2cmdline(cmd[1:])),
-                          cwd=escape(os.path.dirname(cmd[0])))
-    path = os.path.join(DATA_DIR, "task.xml")
-    try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        with open(path, "w", encoding="utf-16") as f:
-            f.write(xml)
-        rc, out = run(["schtasks", "/Create", "/TN", TASK_NAME, "/XML", path, "/F"])
-    finally:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
-    return rc == 0
+def remove_legacy_startup_task():
+    """Earlier versions could register a logon task. That feature is gone: delete the task if it exists."""
+    if run(["schtasks", "/Query", "/TN", TASK_NAME])[0] == 0:
+        run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"])
 
 
 # ============================================================================
 #  ENGINE  (detached background process)
 # ============================================================================
 class Engine:
-    def __init__(self, startup=False):
-        self.startup = startup
+    def __init__(self):
         self.lock = threading.RLock()
         self.stop_evt = threading.Event()
         self.logs = []
@@ -1415,7 +1337,6 @@ class Engine:
         self.deprio = {}
         self.last_purge = 0.0
         self.purges = 0
-        self.task_on = None
         self.sock = None
 
     # ---- logging / persistence
@@ -1459,8 +1380,8 @@ class Engine:
         os.makedirs(DATA_DIR, exist_ok=True)
         for priv in ("SeProfileSingleProcessPrivilege", "SeIncreaseQuotaPrivilege", "SeDebugPrivilege"):
             enable_privilege(priv)
-        self.log("info", f"Engine {VERSION} started (pid {os.getpid()}, admin={is_admin()}, startup={self.startup})")
-        self.task_on = startup_task_exists()
+        self.log("info", f"Engine {VERSION} started (pid {os.getpid()}, admin={is_admin()})")
+        threading.Thread(target=remove_legacy_startup_task, daemon=True).start()
         threading.Thread(target=self._monitor_loop, daemon=True).start()
         while not self.stop_evt.is_set():
             try:
@@ -1526,11 +1447,6 @@ class Engine:
             self.log("info", f"Live Booster: {key} {'ON' if req.get('value') else 'OFF'}")
             self._tick()
             return {"ok": True}
-        if cmd == "startup_task":
-            ok = set_startup_task(bool(req.get("value")))
-            self.task_on = startup_task_exists()
-            self.log("ok" if ok else "err", f"Run at Windows startup: {'enabled' if self.task_on else 'disabled'}")
-            return {"ok": ok, "value": self.task_on}
         if cmd == "action":
             name = req.get("name")
             if name == "purge_standby":
@@ -1541,7 +1457,7 @@ class Engine:
             if name == "flush_dns":
                 return {"ok": run(["ipconfig", "/flushdns"])[0] == 0}
             return {"ok": False, "error": "unknown action"}
-        if cmd == "shutdown":
+        if cmd == "shutdown":  # only used by a newer UI to replace an outdated engine; the UI restarts it at once
             if self.job and self.job.get("state") == "running":
                 return {"ok": False, "error": "A job is still running."}
             threading.Timer(0.3, self.stop).start()
@@ -1557,7 +1473,6 @@ class Engine:
             return {"ok": True, "pid": os.getpid(), "version": VERSION, "admin": is_admin(),
                     "job": dict(self.job) if self.job else None, "log_seq": self.log_seq,
                     "applied": dict(self.state["applied"]), "live": dict(self.state["live"]),
-                    "startup_task": bool(self.task_on),
                     "live_info": {"timer_ms": cur_ms, "timer_on": self.timer_on, "fortnite": self.fn_running,
                                   "purges": self.purges, "boosted": len(self.boosted), "deprio": len(self.deprio)}}
 
@@ -1724,13 +1639,9 @@ class Engine:
             pass
 
 
-def run_engine(startup=False):
+def run_engine():
     os.makedirs(DATA_DIR, exist_ok=True)
-    if startup:
-        st = load_json(STATE_FILE, {})
-        if not any(st.get("live", {}).values()):
-            return  # nothing to keep alive at logon
-    eng = Engine(startup)
+    eng = Engine()
     if not eng.bind():
         return
     eng.run()
@@ -2907,9 +2818,6 @@ class LivePage(Page):
         self.toggles, self.infos = {}, {}
         for key, title, desc in self.FEATURES:
             self._card(inner, key, title, desc)
-        self._card(inner, "_startup", "Run the engine at Windows startup",
-                   "Registers a logon task so the Live Booster is active after every reboot. It runs silently - the "
-                   "window never opens on startup.")
         tk.Label(inner, text="QUICK ACTIONS", bg=BG, fg=DIM, font=app.f_chip, anchor="w").pack(
             fill="x", pady=(px(16), px(8)))
         acts = tk.Frame(inner, bg=BG)
@@ -2919,9 +2827,6 @@ class LivePage(Page):
             kind="ghost", icon="\uE9D9").pack(side="left", padx=(px(8), 0))
         Btn(acts, app, "Flush DNS", lambda: self._action("flush_dns", "DNS cache flushed"), kind="ghost",
             icon="\uE774").pack(side="left", padx=(px(8), 0))
-        self.eng_btn = Btn(acts, app, "Stop engine", self._engine_toggle, kind="danger", icon="\uE7E8")
-        self.eng_btn.pack(side="right", padx=(0, px(10)))
-        self._eng_online = True
 
     def _card(self, parent, key, title, desc):
         card = HoverCard(parent, self.app)
@@ -2959,11 +2864,8 @@ class LivePage(Page):
                 self.app.toast((res or {}).get("error", "Engine did not respond."), "err")
             else:
                 self.app.toast(("Enabled: " if v else "Disabled: ") +
-                               dict((k, t) for k, t, _ in self.FEATURES).get(key, "run at startup"), "ok" if v else "info")
-        if key == "_startup":
-            self.app.link.call_async("startup_task", done, value=v, timeout=30)
-        else:
-            self.app.link.call_async("live_set", done, key=key, value=v)
+                               dict((k, t) for k, t, _ in self.FEATURES).get(key, key), "ok" if v else "info")
+        self.app.link.call_async("live_set", done, key=key, value=v)
 
     def _action(self, name, msg):
         self.app.link.call_async("action", lambda r: self.app.toast(msg if r and r.get("ok") else "Action failed.",
@@ -2977,39 +2879,19 @@ class LivePage(Page):
         except OSError:
             self.app.toast("Epic Games Launcher not found.", "err")
 
-    def _engine_toggle(self):
-        if self.app.engine_online:
-            if messagebox.askyesno(APP_NAME, "Stop the background engine? Live Booster features pause until it is "
-                                             "started again.", parent=self.app.root):
-                self.app.link.call_async("shutdown", lambda r: self.app.toast(
-                    "Engine stopped." if r and r.get("ok") else (r or {}).get("error", "Failed."),
-                    "info" if r and r.get("ok") else "err"))
-        else:
-            self.app.toast("Starting engine\u2026", "info")
-            self.app.link.ensure_async()
-
     def on_status(self, st):
-        online = bool(st)
-        if online != self._eng_online:
-            self._eng_online = online
-            self.eng_btn.kind = "danger" if online else "primary"
-            self.eng_btn.set_text("Stop engine" if online else "Start engine")
-            self.eng_btn._paint()
         if not st or time.time() - getattr(self, "_pending", 0) < 1.5:
             return
         live, li = st.get("live", {}), st.get("live_info", {})
         for k in LIVE_KEYS:
             if self.toggles[k].value != bool(live.get(k)):
                 self.toggles[k].set(bool(live.get(k)))
-        if self.toggles["_startup"].value != bool(st.get("startup_task")):
-            self.toggles["_startup"].set(bool(st.get("startup_task")))
         self.infos["timer"].configure(text=f"current {li.get('timer_ms', 0):.2f} ms")
         fn = li.get("fortnite")
         self.infos["fn_boost"].configure(text="Fortnite running" if fn else "Fortnite not running",
                                          fg=OK if fn else DIM)
         self.infos["bg_deprio"].configure(text=f"{li.get('deprio', 0)} apps lowered" if fn else "", fg=ACCENT)
         self.infos["standby"].configure(text=f"{li.get('purges', 0)} purges this session")
-        self.infos["_startup"].configure(text="task registered" if st.get("startup_task") else "", fg=OK)
 
 
 class Sidebar(tk.Canvas if tk else object):
@@ -3263,7 +3145,7 @@ class EngineLink:
                     if self.call("ping", timeout=1):
                         break
                 else:
-                    self.q.put(("note_err", "The engine did not start. Use Start engine in Live Booster to retry."))
+                    self.q.put(("note_err", "The engine did not start. Retrying\u2026"))
         finally:
             self.ensuring = False
 
@@ -3273,8 +3155,15 @@ class EngineLink:
     def start(self):
         def loop():
             self.ensure()
+            misses = 0
             while not self.app.closing:
                 st = self.call("status", timeout=2)
+                misses = 0 if st else misses + 1
+                if misses >= 3:  # engine is down (crashed, killed, ...): it must always run, so start it again
+                    self.q.put(("status", None, []))
+                    self.ensure()
+                    misses = 0
+                    continue
                 logs = []
                 if st:
                     if st.get("log_seq", 0) < self.log_seq:
@@ -3664,21 +3553,12 @@ def main():
     if "--engine" in args:
         globals()["_2D2W_IS_ENGINE"] = True
         hide_console(False)
-        run_engine(startup=False)
-        return
-    if "--ui" not in args and launched_at_startup(args):
-        hide_console(False)  # started with Windows: engine only, no UI, ever
-        run_engine(startup=True)
-        return
-    if "--ui" not in args and uptime_seconds() < 120:
-        message_box("Please Wait 2 min before Opening the App", APP_NAME, 0x30)
+        run_engine()
         return
     if not is_admin() and "--no-elevate" not in args:
-        if relaunch_elevated([a for a in sys.argv[1:] if a.lower() != "--ui"] + ["--ui"]):
+        if relaunch_elevated([a for a in sys.argv[1:] if a.lower() not in ("--ui", "--startup", "/startup")] + ["--ui"]):
             return
-        message_box("2Dev 2Weeks needs administrator rights to optimize Windows.\n\n"
-                    "Please run it again and accept the Windows prompt.", APP_NAME, 0x30)
-        return
+        # UAC was declined: still show the UI (always show it), just without admin rights.
     hide_console(True)
     if tk is None:
         message_box("The UI could not start (tkinter is missing from this build).", APP_NAME, 0x10)
