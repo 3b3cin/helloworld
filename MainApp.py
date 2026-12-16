@@ -9,7 +9,9 @@ How it runs
 One process, no helper processes and no self-relaunching. The window and the worker that applies / reverts
 tweaks and runs the Live Booster live in the same process (worker = background threads).
 Closing the window (X / Alt+F4) only hides it: the app keeps running in the background. Launching the app
-again brings the hidden window back. On start it asks for admin (UAC); on Yes the admin copy takes over and the first one exits at once.
+again brings the hidden window back. Admin: Windows can't make a running process admin, so the EXE itself must ask. Build it with
+PyInstaller --uac-admin (manifest requireAdministrator): Windows shows the UAC prompt BEFORE the process
+starts, and that same process runs as admin. Without it the app runs without admin rights.
 Before the UI opens, any running winProc.exe is closed. Only one instance can exist at a time.
 
 Loader notes (code pulled from your server and exec'd inside the EXE)
@@ -3402,40 +3404,6 @@ _ui_mutex = None
 _show_event = None
 
 
-def _self_command():
-    """How this copy was started (EXE, plain .py, or a loader EXE), so the UAC prompt can run the same thing."""
-    exe = sys.executable
-    argv0 = sys.argv[0] if sys.argv else ""
-    if argv0.lower().endswith(".exe") and os.path.isfile(argv0) and not os.path.basename(argv0).lower().startswith("python"):
-        return [os.path.abspath(argv0)]
-    if getattr(sys, "frozen", False) or "__compiled__" in globals():
-        return [exe]
-    script = globals().get("__file__")
-    if not (script and os.path.isfile(script)):
-        script = argv0 if argv0 and os.path.isfile(argv0) else None
-    if script and os.path.basename(exe).lower().startswith("python"):
-        return [exe, os.path.abspath(script)]
-    return [exe]
-
-
-def ask_for_admin():
-    """Show the Windows UAC prompt. On Yes the admin copy takes over and this copy exits at once,
-    so only one copy ever keeps running. Returns False if the prompt was declined or failed."""
-    cmd = _self_command() + [a for a in sys.argv[1:] if a.lower() != "--no-elevate"] + ["--no-elevate"]
-    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-    for k in list(os.environ):
-        if k.startswith("_PYI_") or k in ("_MEIPASS2", "_MEIPASS"):
-            os.environ.pop(k, None)
-    global _show_event
-    release_ui_mutex()  # let the admin copy become the single instance
-    if _show_event:
-        k32.CloseHandle(_show_event)
-        _show_event = None
-    r = sh32.ShellExecuteW(None, "runas", cmd[0], subprocess.list2cmdline(cmd[1:]),
-                           os.path.dirname(cmd[0]) or None, 1)
-    return bool(r) and r > 32
-
-
 # ============================================================================
 #  Entry point
 # ============================================================================
@@ -3445,12 +3413,6 @@ def main():
         return
     if not ui_single_instance():  # first thing: an already running copy just shows its window
         os._exit(0)
-    if not is_admin() and "--no-elevate" not in [a.lower() for a in sys.argv[1:]]:
-        if ask_for_admin():
-            os._exit(0)  # the admin copy is starting; this one leaves right away
-        # UAC declined: still open the window, just without admin rights
-        if not ui_single_instance():
-            os._exit(0)
     hide_console(True)
     if tk is None:
         message_box("The UI could not start (tkinter is missing from this build).", APP_NAME, 0x10)
