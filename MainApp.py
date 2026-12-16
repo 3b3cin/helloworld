@@ -57,7 +57,7 @@ except Exception:
 # ============================================================================
 APP_NAME = "2Dev 2Weeks"
 APP_ID = "2Dev2Weeks"
-VERSION = "1.0.1"
+VERSION = "1.2.0"
 WINDOW_TITLE = "2Dev 2Weeks \u2014 PC Tweaker"
 OLD_ENGINE_PORT = 47821  # port of the separate engine process from older versions (asked to stop on launch)
 TASK_NAME = "2Dev2Weeks Engine"
@@ -77,7 +77,7 @@ ABOVE_NORMAL_PRIORITY = 0x8000
 NORMAL_PRIORITY = 0x20
 BELOW_NORMAL_PRIORITY = 0x4000
 
-LIVE_KEYS = ("timer", "fn_boost", "bg_deprio", "standby")
+LIVE_KEYS = ("timer", "fn_boost", "bg_deprio", "standby", "bg_close")
 
 # Background apps that get BELOW_NORMAL priority while Fortnite runs (restored afterwards).
 BG_HOGS = {
@@ -914,6 +914,141 @@ T("pw_hibernate", "power", "Turn off hibernation (frees disk space)",
   "Deletes hiberfil.sys, freeing several GB on your system drive. Also disables Fast Startup.",
   [FN(fn_hibernate_off)], tags=("uncommon",), warn="Laptops lose the Hibernate option.")
 
+# ---- helpers for the extra process tweaks -----------------------------------
+# Per-user service templates: Windows makes a "<name>_xxxxx" copy for every user at logon from these.
+# Only the ones that are safe to start on demand instead of at every logon:
+USER_SVC_MANUAL = ("CDPUserSvc", "OneSyncSvc", "PimIndexMaintenanceSvc", "UnistoreSvc", "UserDataSvc",
+                   "MessagingService", "BcastDVRUserService", "DevicePickerUserSvc", "DevicesFlowUserSvc",
+                   "PrintWorkflowUserSvc", "P9RdrService", "PenService")
+
+
+def dyn_user_svc_manual():
+    """Template user services that are Automatic -> Manual (only touches ones that exist and are Auto)."""
+    ops = []
+    for name in USER_SVC_MANUAL:
+        ok, _, start = reg_read("HKLM", SVC_ROOT + "\\" + name, "Start")
+        if ok and start == 2:
+            ops.append(R("HKLM", SVC_ROOT + "\\" + name, "Start", 3))
+    return ops
+
+
+# Leftover background apps that are safe to end at any time (they restart themselves when actually needed).
+# Never: anti-cheat, Fortnite/Epic, Discord, browsers, Teams (could be in a call), drivers, explorer, security.
+KILL_NOW = (
+    "Widgets.exe", "WidgetService.exe", "PhoneExperienceHost.exe", "YourPhone.exe", "YourPhoneServer.exe",
+    "GameBar.exe", "GameBarFTServer.exe", "GameBarPresenceWriter.exe", "Cortana.exe", "HxTsr.exe",
+    "HxOutlook.exe", "SkypeApp.exe", "SkypeBackgroundHost.exe", "Microsoft.Photos.exe", "PhotosApp.exe",
+    "Video.UI.exe", "Music.UI.exe", "HxCalendarAppImm.exe", "OneDrive.exe", "MicrosoftEdgeUpdate.exe",
+    "GoogleUpdate.exe", "AdobeARM.exe", "AdobeCollabSync.exe", "CCXProcess.exe", "jusched.exe",
+    "CompatTelRunner.exe", "DeviceCensus.exe", "MoUsoCoreWorker.exe", "smartscreen.exe", "Copilot.exe",
+    "msedge_proxy.exe", "MicrosoftEdgeUpdateCore.exe", "OfficeC2RClient.exe", "GoogleCrashHandler.exe",
+    "GoogleCrashHandler64.exe", "BraveUpdate.exe", "CrossDeviceResume.exe", "CrossDeviceService.exe",
+)
+
+
+def act_kill_bg(log):
+    running = {p[2].lower() for p in list_processes()}
+    killed = 0
+    for exe in KILL_NOW:
+        if exe.lower() in running:
+            rc, _ = run(["taskkill", "/F", "/IM", exe], timeout=20)
+            if rc == 0:
+                killed += 1
+                log("info", f"  ended {exe}")
+    log("ok", f"  {killed} background app(s) ended")
+
+
+# Startup entries that are pure convenience: the app works the same when you open it yourself.
+# Never matched: audio/GPU/touchpad/peripheral drivers, security, anti-cheat, Epic itself is fine (Fortnite opens it).
+STARTUP_JUNK = ("microsoftedgeautolaunch", "msedge", "opera browser assistant", "operagx", "opera gx", "spotify",
+                "steam", "epicgameslauncher", "epic games launcher", "discord", "skype", "teams", "ms-teams",
+                "onedrive", "cortana", "ccleaner", "itunes", "ituneshelper", "adobe creative cloud", "ccxprocess",
+                "adobe acrobat synchronizer", "adobeaamupdater", "acrotray", "eadm", "eaapp", "ea app", "origin.exe",
+                "battle.net", "ubisoft", "upc.exe", "goggalaxy", "gog galaxy", "riotclient", "wallpaper", "lghub_updater",
+                "googledrivesync", "megasync", "utorrent", "bittorrent", "qbittorrent", "zoom", "whatsapp",
+                "telegram", "messenger", "copilot", "cisco webex", "slack", "postman", "notion", "obsidian",
+                "parsec", "medal", "overwolf", "outplayed", "nvidia broadcast")
+STARTUP_KEEP = ("securityhealth", "rtkaud", "realtek", "nvidia", "nvcpl", "amd", "radeon", "intel", "igfx", "synaptics",
+                "elan", "logi", "razer", "corsair", "steelseries", "vanguard", "easyanticheat", "battleye", "faceit",
+                "esea", "defender", "malwarebytes", "bitdefender", "kaspersky", "avast", "avg", "norton", "eset",
+                "dropbox", "googledrivefs", "keepass", "bitwarden", "1password", "lastpass", "rtss", "afterburner",
+                APP_ID.lower())
+
+
+def dyn_startup_junk():
+    ops = []
+    for it in list_startup():
+        if not it["enabled"]:
+            continue
+        hay = (it["name"] + " " + it["cmd"]).lower()
+        if any(k in hay for k in STARTUP_KEEP) or not any(k in hay for k in STARTUP_JUNK):
+            continue
+        tw = make_startup_tweak(it["id"])
+        if tw:
+            ops += tw["ops"]
+    return ops
+
+
+# Scheduled tasks that wake up background processes. Wildcards: '*' at the end of the task name.
+EXTRA_TASKS = [
+    r"\Microsoft\Windows\Application Experience\StartupAppTask",
+    r"\Microsoft\Windows\Application Experience\PcaPatchDbTask",
+    r"\Microsoft\Windows\Application Experience\MareBackup",
+    r"\Microsoft\Windows\Autochk\Proxy",
+    r"\Microsoft\Windows\CloudExperienceHost\CreateObjectTask",
+    r"\Microsoft\Windows\Customer Experience Improvement Program\KernelCeipTask",
+    r"\Microsoft\Windows\Feedback\Siuf\DmClient",
+    r"\Microsoft\Windows\Maps\MapsToastTask",
+    r"\Microsoft\Windows\Maps\MapsUpdateTask",
+    r"\Microsoft\Windows\NetTrace\GatherNetworkInfo",
+    r"\Microsoft\Windows\Power Efficiency Diagnostics\AnalyzeSystem",
+    r"\Microsoft\Windows\Windows Error Reporting\QueueReporting",
+    r"\Microsoft\Windows\XblGameSave\XblGameSaveTask",
+    r"\Microsoft\Windows\WwanSvc\NotificationTask",
+    r"\Microsoft\Windows\Location\Notifications",
+    r"\Microsoft\Windows\Location\WindowsActionDialog",
+    r"\Microsoft\Windows\Shell\FamilySafetyMonitor",
+    r"\Microsoft\Windows\Shell\FamilySafetyRefreshTask",
+    r"\Microsoft\Windows\Flighting\FeatureConfig\UsageDataReporting",
+    r"\Microsoft\Windows\Flighting\OneSettings\RefreshCache",
+    r"\Microsoft\Office\OfficeTelemetryAgentLogOn2016",
+    r"\Microsoft\Office\OfficeTelemetryAgentFallBack2016",
+    r"\Microsoft\Office\Office ClickToRun Service Monitor",
+    r"\MicrosoftEdgeUpdateTaskMachine*",
+    r"\GoogleUpdateTaskMachine*",
+    r"\GoogleUpdaterTaskSystem*",
+    r"\BraveSoftwareUpdateTaskMachine*",
+    r"\Opera scheduled assistant Autoupdate*",
+    r"\Opera GX scheduled assistant Autoupdate*",
+    r"\Adobe Acrobat Update Task",
+    r"\OneDrive Reporting Task*",
+    r"\OneDrive Standalone Update Task*",
+    r"\CCleaner Update*",
+    r"\CCleanerSkipUAC*",
+]
+
+
+def fn_disable_extra_tasks(log):
+    parts = ["$ErrorActionPreference='SilentlyContinue'"]
+    for full in EXTRA_TASKS:
+        path, name = full.rsplit("\\", 1)
+        parts.append(f"Get-ScheduledTask -TaskPath '{path}\\' -TaskName '{name}' | "
+                     f"ForEach-Object {{ Write-Output ($_.TaskPath + $_.TaskName + '|' + $_.State) }}")
+    _, out = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", "; ".join(parts)], timeout=120)
+    entries = []
+    for line in out.splitlines():
+        if "|" not in line:
+            continue
+        full, state = line.strip().rsplit("|", 1)
+        if state.strip().lower() == "disabled":
+            continue
+        rc, _ = run(["schtasks", "/Change", "/TN", full, "/Disable"])
+        if rc == 0:
+            entries.append({"t": "cmd", "cmd": ["schtasks", "/Change", "/TN", full, "/Enable"]})
+            log("info", "  disabled task " + full.rsplit("\\", 1)[1])
+    return entries
+
+
 # ---- PROCESSES & SERVICES --------------------------------------------------
 T("ps_svchost", "procs", "Group svchost.exe processes",
   "Raises SvcHostSplitThresholdInKB above your RAM size so Windows hosts services together again. Typically removes 30-70 processes.",
@@ -952,6 +1087,144 @@ T("ps_edge", "procs", "Stop Microsoft Edge running in the background",
   [R("HKLM", r"SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0),
    R("HKLM", r"SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0)], tags=("uncommon",),
   warn="Edge will show 'Managed by your organization' because this uses Edge policies.")
+
+T("ps_diag_svc", "procs", "Diagnostics & troubleshooting services on demand",
+  "Diagnostic Policy, Diagnostic hosts, Troubleshooting and problem-report services stop running all the time. "
+  "Windows still starts them when you open a troubleshooter.",
+  [SVC(s, 3) for s in ("DPS", "WdiServiceHost", "WdiSystemHost", "diagsvc", "TroubleshootingSvc",
+                       "wercplsupport", "WerSvc", "DiagTrack")], reboot=True, rec=True)
+T("ps_hw_svc", "procs", "Rarely-used hardware services on demand",
+  "Smart cards, NFC payments, phone/fax/telephony, scanners, sensors, fingerprint, mobile hotspot, Wi-Fi Direct, "
+  "UPnP discovery and Xbox accessory services. All still start automatically the moment a device needs them.",
+  [SVC(s, 3) for s in ("SCardSvr", "ScDeviceEnum", "SCPolicySvc", "SEMgrSvc", "PhoneSvc", "TapiSrv", "WalletService",
+                       "icssvc", "SharedAccess", "StiSvc", "WiaRpc", "SensorService", "SensrSvc", "SensorDataService",
+                       "WbioSrvc", "lltdsvc", "NaturalAuthentication", "SmsRouter", "WFDSConMgrSvc", "Wecsvc",
+                       "AJRouter", "SSDPSRV", "upnphost", "CscService", "XblAuthManager", "XblGameSave",
+                       "XboxNetApiSvc", "XboxGipSvc", "RetailDemo", "MapsBroker", "WMPNetworkSvc", "PrintNotify",
+                       "RemoteRegistry", "SharedRealitySvc", "spectrum", "perceptionsimulation",
+                       "MixedRealityOpenXRSvc", "embeddedmode", "wcncsvc", "WpcMonSvc", "PcaSvc", "TrkWks")],
+  reboot=True, rec=True)
+T("ps_updaters", "procs", "Third-party updater & helper services on demand",
+  "Adobe, Google, Edge, Brave, Mozilla and NVIDIA telemetry/update services stop sitting in memory. "
+  "Updates still happen when you open those apps.",
+  [SVC(s, 3) for s in ("AdobeARMservice", "AGSService", "AdobeUpdateService", "AGMService", "MozillaMaintenance",
+                       "brave", "bravem", "BraveElevationService", "MicrosoftEdgeElevationService",
+                       "GoogleChromeElevationService", "edgeupdate", "edgeupdatem", "gupdate", "gupdatem",
+                       "NvTelemetryContainer")],
+  reboot=True, rec=True)
+T("ps_user_svc", "procs", "Per-user sync services on demand",
+  "Connected Devices, Sync Host, contacts/mail/calendar data stores, Game DVR user service and similar per-user "
+  "services stop launching at every logon (one svchost each). They start when an app asks for them.",
+  [DYN(dyn_user_svc_manual)], tags=("uncommon",), reboot=True, rec=True,
+  warn="Mail/Calendar sync, Nearby Share and Phone Link start a few seconds slower the first time you use them.")
+T("ps_bgapps_policy", "procs", "Force-block all Store apps in the background (policy)",
+  "The policy version of the background-apps switch. Windows 11 22H2+ ignores the old switch; this one always works "
+  "and removes most RuntimeBroker / backgroundTaskHost processes.",
+  [R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy", "LetAppsRunInBackground", 2)],
+  tags=("uncommon",), reboot=True, rec=True,
+  warn="Store apps (Mail, Phone Link, WhatsApp Store app...) only update and notify while they are open.")
+T("ps_cortana", "procs", "Disable Cortana & search highlights",
+  "Removes Cortana and the web 'search highlights' content that keeps the search host busy.",
+  [R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\Windows Search", "AllowCortana", 0),
+   R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\Windows Search", "EnableDynamicContentInWSB", 0),
+   R("HKCU", r"Software\Microsoft\Windows\CurrentVersion\SearchSettings", "IsDynamicSearchBoxEnabled", 0)],
+  reboot=True, rec=True)
+T("ps_chat", "procs", "Remove taskbar Chat / Teams (personal)",
+  "Stops the consumer Teams chat from loading with the taskbar.",
+  [R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\Windows Chat", "ChatIcon", 3),
+   R("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarMn", 0)], rec=True)
+T("ps_gamebar", "procs", "Stop Xbox Game Bar from loading in the background",
+  "Game Bar no longer starts from the controller button or on game launch (GameBar / presence-writer processes).",
+  [R("HKCU", r"Software\Microsoft\GameBar", "UseNexusForGameBarEnabled", 0),
+   R("HKCU", r"Software\Microsoft\GameBar", "ShowStartupPanel", 0),
+   R("HKCU", r"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1),
+   R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0)], rec=True,
+  warn="Win+G overlay and Game Bar clips stop working (Game Mode stays on).")
+T("ps_phonelink", "procs", "Disable Phone Link / cross-device",
+  "Turns off phone-to-PC linking so Phone Link and the cross-device services stop running.",
+  [R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\System", "EnableMmx", 0),
+   R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\System", "EnableCdp", 0)], tags=("uncommon",), reboot=True,
+  warn="Phone Link, 'Continue on PC' and Nearby Share stop working until reverted.")
+T("ps_onedrive", "procs", "Disable OneDrive",
+  "Stops OneDrive from running at all (official policy). Your files already on this PC stay where they are.",
+  [R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\OneDrive", "DisableFileSyncNGSC", 1)], tags=("uncommon",),
+  reboot=True, warn="OneDrive stops syncing until reverted.")
+T("ps_chrome", "procs", "Stop Chrome / Brave running after you close them",
+  "Turns off 'Continue running background apps when closed', which keeps chrome.exe / brave.exe processes alive.",
+  [R("HKLM", r"SOFTWARE\Policies\Google\Chrome", "BackgroundModeEnabled", 0),
+   R("HKLM", r"SOFTWARE\Policies\BraveSoftware\Brave", "BackgroundModeEnabled", 0)], tags=("uncommon",),
+  warn="The browser will show 'Managed by your organization' because this uses browser policies.")
+T("ps_more_manual", "procs", "Push / connected-devices / IPv6-helper services on demand",
+  "Push notifications, Connected Devices Platform, data-usage, delivery optimization and IP Helper (Teredo) move "
+  "to Manual. Windows starts them when something actually needs them.",
+  [SVC(s, 3) for s in ("WpnService", "CDPSvc", "DusmSvc", "DoSvc", "iphlpsvc", "InstallService",
+                       "LicenseManager", "lmhosts")],
+  tags=("uncommon",), reboot=True,
+  warn="Notifications can arrive a little later after a restart; Xbox party chat (Teredo) may need it back on.")
+T("ps_startup_junk", "procs", "Stop convenience apps from auto-starting",
+  "Turns off auto-start for launchers and chat/music apps (Steam, Epic launcher, Discord, Spotify, Teams, Skype, "
+  "OneDrive, Edge/Opera, Zoom, WhatsApp, Overwolf, Medal...). Drivers, audio, mouse/keyboard software, anti-cheat, "
+  "antivirus and password managers are never touched. Same switch as Task Manager's Startup tab.",
+  [DYN(dyn_startup_junk)], tags=("uncommon",), reboot=True, rec=True,
+  warn="Those apps no longer open by themselves at sign-in - open them normally when you want them.")
+T("ps_tasks_extra", "procs", "Disable background scheduled tasks",
+  "Stops scheduled tasks that wake up helper processes: Edge/Google/Brave/Opera/Adobe/OneDrive/CCleaner updaters, "
+  "Office telemetry, Maps, Xbox save sync, family-safety, network-trace and compatibility scans.",
+  [FN(fn_disable_extra_tasks)], reboot=False, rec=True,
+  warn="Browsers and Adobe still update when you open them, just not in the background.")
+T("ps_explorer", "procs", "One Explorer process for all folder windows",
+  "Makes sure 'Launch folder windows in a separate process' is off, so every folder window shares one explorer.exe.",
+  [R("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "SeparateProcess", 0)], rec=True)
+T("ps_recall", "procs", "Turn off Windows Recall / AI features",
+  "Disables Recall snapshots, Click to Do and the AI fabric host on Windows 11 (Copilot+ PCs), which run background "
+  "AI processes all the time.",
+  [R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1),
+   R("HKCU", r"Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1),
+   R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement", 0),
+   R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableClickToDo", 1),
+   SVC("WSAIFabricSvc", 3)], reboot=True, rec=True)
+T("ps_inkspot", "procs", "Disable Windows Ink, Spotlight & lock-screen extras",
+  "Turns off Windows Ink Workspace, Spotlight lock-screen/desktop downloads and lock-screen app status.",
+  [R("HKLM", r"SOFTWARE\Policies\Microsoft\WindowsInkWorkspace", "AllowWindowsInkWorkspace", 0),
+   R("HKCU", r"Software\Policies\Microsoft\Windows\CloudContent", "DisableWindowsSpotlightFeatures", 1),
+   R("HKCU", r"Software\Policies\Microsoft\Windows\CloudContent", "DisableSpotlightCollectionOnDesktop", 1),
+   R("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\System", "DisableLockScreenAppNotifications", 1)],
+  tags=("uncommon",), reboot=True)
+T("ps_store_auto", "procs", "Stop Microsoft Store auto-updating in the background",
+  "Store apps update when you open the Store instead of spawning update processes while you play.",
+  [R("HKLM", r"SOFTWARE\Policies\Microsoft\WindowsStore", "AutoDownload", 2)], tags=("uncommon",),
+  warn="Remember to update Store apps from the Store's Library page now and then.")
+T("ps_vendor_svc", "procs", "GPU / chipset vendor helper services on demand",
+  "Intel telemetry and management helpers, AMD Crash Defender, Apple Bonjour / mobile device, Dropbox / OneDrive "
+  "updaters, EA / Logitech / Razer updaters and similar vendor services start only when needed.",
+  [SVC(s, 3) for s in ("ESRV_SVC_QUEENCREEK", "SystemUsageReportSvc_QUEENCREEK", "Intel(R) TPM Provisioning Service",
+                       "jhi_service", "LMS", "WMIRegistrationService", "Intel(R) Platform License Manager Service",
+                       "igccservice", "cplspcon", "AMD Crash Defender Service", "AMD Log Utility",
+                       "Bonjour Service", "Apple Mobile Device Service", "iPod Service", "dbupdate", "dbupdatem",
+                       "OneDrive Updater Service", "EABackgroundService", "Origin Web Helper Service",
+                       "Origin Client Service", "LGHUBUpdaterService", "RzActionSvc", "GameManagerService", "CorsairGamingAudioConfig", "SteelSeriesUpdateService",
+                       "TeamViewer", "AnyDesk", "ZoomCptService")],
+  tags=("uncommon",), reboot=True,
+  warn="TeamViewer / AnyDesk won't accept incoming connections until you open them.")
+T("ps_nvidia", "procs", "NVIDIA helper containers on demand",
+  "NVIDIA Display Container and the GeForce Experience / NVIDIA App container stop running all the time "
+  "(several 'NVIDIA Container' processes). Games and the driver are not affected.",
+  [SVC(s, 3) for s in ("NVDisplay.ContainerLocalSystem", "NvContainerLocalSystem", "NvContainerNetworkService",
+                       "NvTelemetryContainer", "FvSvc")], tags=("uncommon",), reboot=True,
+  warn="NVIDIA Control Panel, the in-game overlay, ShadowPlay/Instant Replay and auto-driver-updates need these: "
+       "revert if you use them.")
+T("ps_search_off", "procs", "Disable Windows Search indexing completely",
+  "Stronger than 'on demand': the indexer never runs. Start-menu app search still works; searching inside files "
+  "in Explorer becomes slow.",
+  [SVC("WSearch", 4)], tags=("uncommon",), reboot=True,
+  warn="Outlook search and Explorer content search get slow until reverted.")
+T("ps_tablet", "procs", "Touch keyboard & handwriting service on demand (Windows 10)",
+  "On desktops without a touch screen this service only needs to run when the touch keyboard is opened.",
+  [SVC("TabletInputService", 3)], tags=("uncommon",), reboot=True)
+T("ps_kill_now", "procs", "End leftover background apps now",
+  "Immediately closes Widgets, Phone Link, Game Bar, Cortana, Mail background sync, updaters (Edge, Google, Adobe) "
+  "and similar helpers. Never touches Fortnite, Epic, anti-cheat, Discord, browsers or Teams.",
+  [ACT(act_kill_bg)], tags=("common",), oneshot=True, rec=True)
 
 # ---- NETWORK ---------------------------------------------------------------
 T("nw_throttle", "network", "Disable network throttling",
@@ -1186,6 +1459,9 @@ def _apply_svc(op, log):
     if rc != 0:
         raise RuntimeError(out.strip().splitlines()[-1][:140] if out.strip() else f"exit {rc}")
     log("info", f"  {name}: {SC_START.get(start, start)} -> {SC_START[target]}")
+    rc2, _ = run(["sc", "stop", name], timeout=30)  # best effort: drop the process now (manual ones restart on demand)
+    if rc2 == 0:
+        log("info", f"  {name}: stopped")
     return [{"t": "svc", "name": name, "start": start, "delayed": int(delayed or 0) if ok2 else 0}]
 
 
@@ -1271,6 +1547,8 @@ class Worker:
         self.deprio = {}
         self.last_purge = 0.0
         self.purges = 0
+        self.closed = 0
+        self.last_close = 0.0
 
     # ---- logging / persistence
     def log(self, level, msg):
@@ -1346,7 +1624,7 @@ class Worker:
                     "job": dict(self.job) if self.job else None, "log_seq": self.log_seq,
                     "applied": dict(self.state["applied"]), "live": dict(self.state["live"]),
                     "live_info": {"timer_ms": cur_ms, "timer_on": self.timer_on, "fortnite": self.fn_running,
-                                  "purges": self.purges, "boosted": len(self.boosted), "deprio": len(self.deprio)}}
+                                  "purges": self.purges, "closed": self.closed, "boosted": len(self.boosted), "deprio": len(self.deprio)}}
 
     # ---- jobs (apply / revert) run in their own thread: hiding the window never interrupts them
     def start_job(self, kind, ids, opts):
@@ -1458,7 +1736,7 @@ class Worker:
         elif not live.get("timer") and self.timer_on:
             set_timer_resolution(False)
             self.timer_on = False
-        if not (live.get("fn_boost") or live.get("bg_deprio") or live.get("standby")):
+        if not (live.get("fn_boost") or live.get("bg_deprio") or live.get("standby") or live.get("bg_close")):
             self._restore_deprio()
             self.fn_running = False
             self.boosted.clear()
@@ -1488,6 +1766,13 @@ class Worker:
                         self.deprio[pid] = 0
         if (not running or not live.get("bg_deprio")) and self.deprio:
             self._restore_deprio()
+        if running and live.get("bg_close") and time.time() - self.last_close > 5:
+            self.last_close = time.time()
+            kill = {e.lower() for e in KILL_NOW}
+            for pid, _, name in procs:
+                if name.lower() in kill and run(["taskkill", "/F", "/PID", str(pid)], timeout=10)[0] == 0:
+                    self.closed += 1
+                    self.log("info", f"Closed {name} while gaming")
         if running and live.get("standby") and time.time() - self.last_purge > 30:
             ml = memory_lists()
             if ml and ml[0] < 1024 ** 3 and ml[1] > 1024 ** 3:
@@ -2680,6 +2965,9 @@ class LivePage(Page):
         ("standby", "Smart standby-memory cleaner",
          "While Fortnite runs, empties the standby list when free RAM drops under 1 GB - prevents the stutter "
          "spikes Windows' cache can cause on 8-16 GB systems."),
+        ("bg_close", "Auto-close background apps while gaming",
+         "While Fortnite runs, keeps ending Widgets, Phone Link, Game Bar, OneDrive, updaters and similar helpers "
+         "the moment they pop up. Never touches Epic, anti-cheat, Discord, browsers or Teams."),
     ]
 
     def __init__(self, parent, app):
@@ -2766,6 +3054,7 @@ class LivePage(Page):
                                          fg=OK if fn else DIM)
         self.infos["bg_deprio"].configure(text=f"{li.get('deprio', 0)} apps lowered" if fn else "", fg=ACCENT)
         self.infos["standby"].configure(text=f"{li.get('purges', 0)} purges this session")
+        self.infos["bg_close"].configure(text=f"{li.get('closed', 0)} apps closed" if fn else "", fg=ACCENT)
 
 
 class Sidebar(tk.Canvas if tk else object):
