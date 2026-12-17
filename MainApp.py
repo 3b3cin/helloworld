@@ -36,6 +36,10 @@ import json
 import time
 import math
 import zlib
+import base64
+import hashlib
+import urllib.error
+import urllib.request
 import queue
 import socket
 import threading
@@ -72,6 +76,12 @@ UI_FILE = os.path.join(DATA_DIR, "ui.json")
 CRASH_FILE = os.path.join(DATA_DIR, "crash.log")
 HISTORY_FILE = os.path.join(DATA_DIR, "history.json")
 BENCH_FILE = os.path.join(DATA_DIR, "benchmarks.json")
+LICENSE_FILE = os.path.join(DATA_DIR, "license.json")
+LICENSE_KEY_TXT = os.path.join(DATA_DIR, "license_key.txt")  # the buyer's key in plain text, for reinstalls
+
+# License keys (tools/keytool.py fills these in: `setup` writes the public key, `server` writes the URL)
+LICENSE_URL = "https://2dev2weeks-keys.vercel.app"
+LICENSE_PUBKEY = "3658a61c92c80b8a87047aed8c213e07f6b38018665898a450a7c1de2f2933a4"
 
 CREATE_NO_WINDOW = 0x08000000
 
@@ -7554,6 +7564,286 @@ class Sidebar(ctk.CTkCanvas):
         self.itemconfigure(self.st_sub, text=sub)
 
 
+# ---------------------------------------------------------------------------------------------- license keys
+# One-time keys: the Vercel key server lets the first PC that uses a key claim it and signs the answer with its
+# private Ed25519 key. The app only accepts answers signed by that key, bound to this PC's ID - so a fake server,
+# an edited license file or a license copied to another PC doesn't unlock anything.
+_EP = 2 ** 255 - 19
+_EQ = 2 ** 252 + 27742317777372353535851937790883648493
+_ED = -121665 * pow(121666, _EP - 2, _EP) % _EP
+_ESQ = pow(2, (_EP - 1) // 4, _EP)
+
+
+def _ed_add(a, b):
+    A = (a[1] - a[0]) * (b[1] - b[0]) % _EP
+    B = (a[1] + a[0]) * (b[1] + b[0]) % _EP
+    C = 2 * a[3] * b[3] * _ED % _EP
+    D = 2 * a[2] * b[2] % _EP
+    E, F, G, H = B - A, D - C, D + C, B + A
+    return (E * F % _EP, G * H % _EP, F * G % _EP, E * H % _EP)
+
+
+def _ed_mul(s, pt):
+    q = (0, 1, 1, 0)
+    while s:
+        if s & 1:
+            q = _ed_add(q, pt)
+        pt = _ed_add(pt, pt)
+        s >>= 1
+    return q
+
+
+def _ed_point(b):
+    if len(b) != 32:
+        return None
+    y = int.from_bytes(b, "little")
+    sign = y >> 255
+    y &= (1 << 255) - 1
+    if y >= _EP:
+        return None
+    x2 = (y * y - 1) * pow(_ED * y * y + 1, _EP - 2, _EP) % _EP
+    x = pow(x2, (_EP + 3) // 8, _EP)
+    if (x * x - x2) % _EP:
+        x = x * _ESQ % _EP
+    if (x * x - x2) % _EP:
+        return None
+    if x == 0 and sign:
+        return None
+    if x & 1 != sign:
+        x = _EP - x
+    return (x, y, 1, x * y % _EP)
+
+
+_EGY = 4 * pow(5, _EP - 2, _EP) % _EP
+_EG = _ed_point(_EGY.to_bytes(32, "little"))
+
+
+def ed25519_verify(pub, msg, sig):
+    """RFC 8032 Ed25519 signature check (stdlib only)."""
+    try:
+        if len(sig) != 64:
+            return False
+        A, R = _ed_point(pub), _ed_point(sig[:32])
+        if not A or not R:
+            return False
+        s = int.from_bytes(sig[32:], "little")
+        if s >= _EQ:
+            return False
+        h = int.from_bytes(hashlib.sha512(sig[:32] + pub + msg).digest(), "little") % _EQ
+        P1, P2 = _ed_mul(s, _EG), _ed_add(R, _ed_mul(h, A))
+        return (P1[0] * P2[2] - P2[0] * P1[2]) % _EP == 0 and (P1[1] * P2[2] - P2[1] * P1[2]) % _EP == 0
+    except Exception:
+        return False
+
+
+_MID = None
+
+
+def machine_id():
+    """Stable ID for this PC (hash of the Windows install ID + system drive serial - nothing personal leaves it)."""
+    global _MID
+    if _MID:
+        return _MID
+    parts = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                            winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            parts.append(str(winreg.QueryValueEx(k, "MachineGuid")[0]))
+    except Exception:
+        pass
+    try:
+        ser = wintypes.DWORD()
+        drive = (os.environ.get("SystemDrive") or "C:") + "\\"
+        if ctypes.windll.kernel32.GetVolumeInformationW(drive, None, 0, ctypes.byref(ser), None, None, None, 0):
+            parts.append(str(ser.value))
+    except Exception:
+        pass
+    if not parts:
+        parts.append(socket.gethostname())
+    _MID = hashlib.sha256(("2d2w-hw|" + "|".join(parts)).encode()).hexdigest()[:40]
+    return _MID
+
+
+def _license_check(payload, sig_b64, key=None):
+    """The decoded license if the signature is ours and it belongs to this PC (and key, if given)."""
+    try:
+        pub = bytes.fromhex(LICENSE_PUBKEY)
+        if not ed25519_verify(pub, payload.encode("utf-8"), base64.b64decode(sig_b64)):
+            return None
+        lic = json.loads(payload)
+        if lic.get("h") != machine_id() or (key and lic.get("k") != key):
+            return None
+        return lic
+    except Exception:
+        return None
+
+
+def license_load():
+    try:
+        with open(LICENSE_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        return _license_check(d["payload"], d["sig"])
+    except Exception:
+        return None
+
+
+def license_forget():
+    for f in (LICENSE_FILE, LICENSE_KEY_TXT):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+
+def license_save_txt(lic):
+    """Plain-text copy of the key so the buyer can find it again (C:\\ProgramData\\2Dev2Weeks\\license_key.txt)."""
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(LICENSE_KEY_TXT, "w", encoding="utf-8") as f:
+            f.write(lic.get("k", ""))
+    except OSError:
+        pass
+
+
+def license_saved_key():
+    """The key from license_key.txt, if there is one."""
+    try:
+        with open(LICENSE_KEY_TXT, encoding="utf-8") as f:
+            m = re.search(r"2D2W(?:-[A-Z0-9]{5}){4}", f.read().upper())
+        return m.group(0) if m else ""
+    except OSError:
+        return ""
+
+
+def license_activate(key):
+    """Ask the key server. Returns ("ok", license) or (code, message); code "offline" = couldn't reach it."""
+    key = re.sub(r"[^A-Z0-9-]", "", (key or "").upper())
+    if not LICENSE_URL or not LICENSE_PUBKEY:
+        return "setup", "This copy isn't connected to a key server yet."
+    if not key:
+        return "invalid", "Enter your key."
+    req = urllib.request.Request(LICENSE_URL.rstrip("/") + "/api/activate", method="POST",
+                                 data=json.dumps({"key": key, "hwid": machine_id()}).encode(),
+                                 headers={"Content-Type": "application/json", "User-Agent": f"2Dev2Weeks/{VERSION}"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            res = json.loads(e.read().decode("utf-8"))
+        except Exception:
+            return "server", f"The key server had a problem ({e.code}). Try again in a minute."
+        return res.get("code") or "server", res.get("error") or "Activation failed."
+    except Exception:
+        return "offline", "Couldn't reach the key server. Check your internet and try again."
+    if not res.get("ok"):
+        return res.get("code") or "server", res.get("error") or "Activation failed."
+    lic = _license_check(res.get("payload", ""), res.get("sig", ""), key)
+    if not lic:
+        return "server", "The key server's answer couldn't be verified."
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(LICENSE_FILE, "w", encoding="utf-8") as f:
+            json.dump({"payload": res["payload"], "sig": res["sig"]}, f)
+    except OSError:
+        pass
+    license_save_txt(lic)
+    return "ok", lic
+
+
+class LicenseGate:
+    """Full-window activation screen over the galaxy: key field, Activate, and a clear status line."""
+
+    def __init__(self, app, message=""):
+        self.app = app
+        root = app.root
+        self.cv = cv = ctk.CTkCanvas(root, bg=BG, highlightthickness=0, bd=0)
+        cv.place(x=0, y=0, relwidth=1, relheight=1)
+        cv.tk.call("raise", cv._w)
+        self.sky = cv.create_image(0, 0, image=app.galaxy.img["page"], anchor="nw")
+        self.glow = [round_rect(cv, 0, 0, 1, 1, px(30), fill=lerp_color(BG, VIOLET, a), outline="")
+                     for a in (0.10, 0.18)]
+        self.card = round_rect(cv, 0, 0, 1, 1, px(24), fill=CARD, outline=BORDER, width=1)
+        self.bolt_t = cv.create_text(0, 0, text="2DEV \u26a1 2WEEKS", font=app.c_logo, fill=ACCENT_H)
+        self.title = cv.create_text(0, 0, text="Activate your copy", font=app.c_title, fill=TEXT)
+        self.sub = cv.create_text(0, 0, text="Enter the license key you got with your purchase.\n"
+                                  "Each key works on one PC.", font=app.c_body, fill=MUTED, justify="center")
+        self.entry = ctk.CTkEntry(cv, width=380, height=46, corner_radius=14, font=ctk.CTkFont("Consolas", 15),
+                                  fg_color="#0c0718", border_color=BORDER, border_width=1, text_color=TEXT,
+                                  placeholder_text="2D2W-XXXXX-XXXXX-XXXXX-XXXXX", placeholder_text_color="#5d5180",
+                                  justify="center", bg_color=CARD)
+        self.btn = button(cv, "Activate", self.go, kind="primary", bg=CARD, height=44, width=380)
+        self.w_entry = cv.create_window(0, 0, window=self.entry)
+        self.w_btn = cv.create_window(0, 0, window=self.btn)
+        self.status = cv.create_text(0, 0, text=message, font=app.c_small, fill=BAD if message else MUTED,
+                                     justify="center", width=px(400))
+        self.foot = cv.create_text(0, 0, text=f"PC ID {machine_id()[:12]}   \u00b7   made by 0x2dev",
+                                   font=app.c_small, fill="#5d5180")
+        cv.bind("<Configure>", self.layout)
+        self.entry.bind("<Return>", lambda e: self.go())
+        self.busy = False
+        saved = license_saved_key()
+        if saved:  # reinstall on the same PC: the key from license_key.txt is filled in already
+            self.entry.insert(0, saved)
+        root.after(80, lambda: _safe(self.entry.focus_set))
+        if not LICENSE_URL or not LICENSE_PUBKEY:
+            self.say("This copy isn't connected to a key server yet (run tools/keytool.py setup).", BAD)
+
+    def layout(self, e=None):
+        cv = self.cv
+        W, H = cv.winfo_width(), cv.winfo_height()
+        cx, cy = W / 2, H / 2
+        w, h = px(460), px(350)
+        x1, y1, x2, y2 = cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
+        for k, g in enumerate(self.glow):
+            d = px(14 - 7 * k)
+            cv.coords(g, *rr_points(x1 - d, y1 - d, x2 + d, y2 + d, px(30)))
+        cv.coords(self.card, *rr_points(x1, y1, x2, y2, px(24)))
+        cv.coords(self.bolt_t, cx, y1 + px(36))
+        cv.coords(self.title, cx, y1 + px(80))
+        cv.coords(self.sub, cx, y1 + px(126))
+        cv.coords(self.w_entry, cx, y1 + px(190))
+        cv.coords(self.w_btn, cx, y1 + px(250))
+        cv.coords(self.status, cx, y1 + px(304))
+        cv.coords(self.foot, cx, y2 + px(26))
+
+    def say(self, text, color=MUTED):
+        _safe(lambda: self.cv.itemconfigure(self.status, text=text, fill=color))
+
+    def go(self):
+        if self.busy:
+            return
+        key = self.entry.get().strip()
+        if not key:
+            self.say("Paste your key above.", WARN)
+            return
+        self.busy = True
+        self.btn.configure(state="disabled")
+        self.say("Checking your key\u2026", ACCENT_H)
+        self.app.bg(lambda: license_activate(key), self.done)
+
+    def done(self, res):
+        self.busy = False
+        _safe(lambda: self.btn.configure(state="normal"))
+        if isinstance(res, Exception):
+            self.say(f"Something went wrong: {res}", BAD)
+            return
+        code, info = res
+        if code != "ok":
+            self.say(info, BAD)
+            return
+        self.app.license = info
+        self.say("Activated!", OK)
+        self.app.root.after(450, self.close)
+        who = info.get("b") or ""
+        self.app.root.after(600, lambda: self.app.toast(f"Activated \u2014 welcome{', ' + who if who else ''}!", "ok"))
+
+    def close(self):
+        _safe(self.cv.destroy)
+        if self.app.gate is self:
+            self.app.gate = None
+
+
 class WorkerLink:
     """Hands requests to the in-process worker. Work happens off the UI thread."""
 
@@ -7639,6 +7929,14 @@ class App:
         root.minsize(min(1060, W), min(700, H))
         self.sidebar.set_badge(len(self.selected))
         self.show("home")
+        self.gate = None
+        self.license = license_load()
+        if self.license is None:
+            self.gate = LicenseGate(self)
+        else:  # quietly re-check online: a revoked key, or one moved to another PC, stops working here
+            if not os.path.isfile(LICENSE_KEY_TXT):
+                license_save_txt(self.license)
+            self.bg(lambda: license_activate(self.license.get("k", "")), self._license_recheck)
         _safe(lambda: root.attributes("-alpha", 0.0))
         root.deiconify()
         root.after(30, lambda: dark_titlebar(root))
@@ -7814,6 +8112,16 @@ class App:
         if self.current != "search":
             self.show("search")
         self.pages["search"].set_query(q)
+
+    def _license_recheck(self, res):
+        if isinstance(res, Exception) or not isinstance(res, tuple):
+            return
+        code, info = res
+        if code in ("revoked", "used", "invalid"):
+            license_forget()
+            self.license = None
+            if self.gate is None:
+                self.gate = LicenseGate(self, info)
 
     def bg(self, work, done):
         """Run work() on a thread, then done(result_or_exception) on the UI thread."""
